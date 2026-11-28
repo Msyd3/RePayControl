@@ -64,7 +64,7 @@
 #avatar-error:empty{margin:0 0 12px}
 
 .control-layout{background:#fff;display:grid;grid-template-columns:202px minmax(0,1fr);min-height:100dvh}
-.control-layout>main{width:100%;min-width:0;margin-block:0}
+.control-layout>main{width:100%;min-width:0;margin-block:0;border:1px solid var(--border);border-radius:16px}
 .control-sidebar{position:sticky;top:0;align-self:start;height:100dvh;display:flex;flex-direction:column;overflow:auto;padding:28px 18px 20px;background:#fff;border-inline-end:1px solid var(--border)}
 .sidebar-brand{display:flex;align-items:center;gap:10px;padding:0 10px;margin-bottom:22px}
 .sidebar-brand img{display:block;object-fit:contain}
