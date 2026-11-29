@@ -166,34 +166,34 @@ html:has(.control-layout:not([hidden])){background:#fff}
 
 
 #workspace h1{margin:0}
-.workspace-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:20px}
+.workspace-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px}
+#workspace-add{flex:none;border:0;border-radius:8px;padding:10px 14px;background:#e9ebee;color:#222}
+#workspace-add:hover:not(:disabled){background:#dfe2e7}
 #workspace-status{font-size:14px;color:var(--muted)}
 #workspace-status:empty,.workspace-sheet-error:empty{display:none}
 .workspace-table{overflow-x:auto;border:1px solid var(--border);border-inline-start:5px solid #4e8df0;border-radius:10px;background:white}
-.workspace-table table{width:100%;min-width:650px;border-collapse:collapse;table-layout:fixed}
+.workspace-table table{width:100%;min-width:690px;border-collapse:collapse;table-layout:fixed}
 .workspace-table :is(th,td){height:56px;padding:0 12px;border-block-end:1px solid var(--border);border-inline-end:1px solid var(--border);text-align:start}
 .workspace-table :is(th,td):last-child{border-inline-end:0}
 .workspace-table th{height:40px;background:#f5f6f7;font-size:14px}
 .workspace-table tbody tr:last-child td{border-block-end:0}
-.workspace-table th:first-child{width:42px}
-.workspace-table th:nth-child(3){width:24%}
-.workspace-table th:nth-child(4){width:19%}
-.workspace-table th:nth-child(5){width:150px}
-.workspace-table input[type=checkbox]{margin:0;accent-color:#2967cb}
+.workspace-table th:nth-child(2){width:22%}
+.workspace-table th:nth-child(3){width:17%}
+.workspace-table th:nth-child(4){width:140px}
+.workspace-table th:nth-child(5){width:22%}
 .workspace-task-title{display:flex;align-items:center;gap:10px;width:100%;padding:6px 0;background:none;border:0;text-align:start}
 .workspace-task-title bdi{overflow-wrap:anywhere}
-.workspace-task-title span{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:6px;background:#f1f3f6;font-size:20px;line-height:1}
-.workspace-task-title:hover span{background:#e2eaf8}
+.workspace-task-title:hover{text-decoration:underline}
 .workspace-assignee{display:flex;align-items:center;gap:6px}
 .workspace-assignee img{flex:none}
-.workspace-table :is(select,input[type=date]){width:100%;min-width:0;background:transparent;border:0;padding:8px 2px}
-.workspace-table td.workspace-state{padding:0;background:#606875;color:white}
-.workspace-table [data-state=progress] .workspace-state{background:#087649}
-.workspace-table [data-state=done] .workspace-state{background:#2462c5}
-.workspace-table [data-state=blocked] .workspace-state{background:#b52741}
+.workspace-table :is(select,input){width:100%;min-width:0;background:transparent;border:0;padding:8px 2px}
+.workspace-table td.workspace-state{padding:0;background:#ebedf0;color:#353941}
+.workspace-table [data-state=progress] .workspace-state{background:#dcecff;color:#214d83}
+.workspace-table [data-state=done] .workspace-state{background:#dcf4e5;color:#24603d}
+.workspace-table [data-state=blocked] .workspace-state{background:#fae0e3;color:#8b293a}
 .workspace-table .workspace-state select{min-height:54px;padding:0 8px;text-align:center;font-weight:700}
 .workspace-state option{background:white;color:#1e1f20}
-#workspace-delete{border:1px solid var(--border);border-radius:8px;padding:6px 12px;background:white}
+#workspace-delete{border:0;border-radius:8px;padding:10px 14px;background:#fae0e3;color:#8b293a}
 .workspace-sheet{width:min(420px,calc(100vw - 24px));padding:20px;border:1px solid var(--border);border-radius:16px;color:inherit}
 .workspace-sheet::backdrop{background:#24242470}
 .workspace-sheet form,.workspace-sheet label{display:grid;gap:8px}
@@ -203,5 +203,7 @@ html:has(.control-layout:not([hidden])){background:#fff}
 .workspace-sheet header button{width:40px;height:40px;border:0;border-radius:8px;background:#f1f3f6;font-size:24px}
 .workspace-sheet :is(input,textarea){width:100%;padding:9px 12px;border:0;border-radius:8px;background:#f1f3f6;font:inherit}
 .workspace-sheet textarea{resize:vertical}
-.workspace-sheet [type=submit]{justify-self:start}
+.workspace-sheet-actions{display:flex;gap:10px}
+.workspace-sheet-actions button{flex:1;min-height:44px}
+.workspace-table :is(input,select):focus,.workspace-sheet :is(input,textarea):focus{outline:0;box-shadow:none;background-color:#e7eaf0}
 .workspace-sheet-error{color:#9d253b}
