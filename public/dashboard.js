@@ -178,6 +178,7 @@ $('#export').addEventListener('click',async()=>{if(!state.report||state.exportin
   $('#login-screen').hidden=true;
   $('#control-layout').hidden=false;
   $('#app').hidden=false;
+  window.setupWorkspace($('#control-layout'), $('#app'), (route, data) => api('/api/dataroom/' + route, data === undefined ? undefined : {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)}), !readOnly);
   await load();
  }catch(error){
   if(error.message==='سجّل الدخول مجددًا'){
