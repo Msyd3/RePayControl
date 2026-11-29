@@ -243,3 +243,9 @@ html:has(.control-layout:not([hidden])){background:#fff}
 .control-room-host:not([hidden]){display:contents}
 .control-layout>.control-room-host>main{width:100%;min-width:0}
 .control-layout>.control-room-host>section{min-width:0}
+
+.workspace-summary{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+.workspace-summary>div{display:flex;align-items:center;gap:8px;padding:7px 12px;background:#fff;border:1px solid var(--border);border-radius:12px;color:#3c424d;font-size:14px}
+.workspace-summary dd{margin:0;font-weight:700;color:#242832;font-variant-numeric:tabular-nums}
+.workspace-table th{color:#343945;font-weight:700}
+.workspace-task-title{color:#414651;font-size:16px;font-weight:600}
