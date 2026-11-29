@@ -246,15 +246,14 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
      return task;
     }
     const {field,value}=input;
-    if(input.action!=='edit'||!['title','status','due','notes','assignee'].includes(field)||typeof value!=='string')throw err(400,'تعديل غير صالح');
+    if(input.action!=='edit'||!['title','status','due','completedAt','notes','assignee'].includes(field)||typeof value!=='string')throw err(400,'تعديل غير صالح');
     if(field==='title'&&(!value.trim()||value.length>180))throw err(400,'أدخل اسم مهمة صالحًا');
     if(field==='notes'&&value.length>1000)throw err(400,'الملاحظات طويلة جدًا');
     if(field==='status'&&!['todo','progress','done','blocked'].includes(value))throw err(400,'الحالة غير صالحة');
-    if(field==='due'&&value){
+    if(['due','completedAt'].includes(field)&&value){
      const date=new Date(value);
-     if(!/^\d{4}-\d{2}-\d{2}$/.test(value)||!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==value)throw err(400,'تاريخ الاستحقاق غير صالح');
+     if(!/^\d{4}-\d{2}-\d{2}$/.test(value)||!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==value)throw err(400,field==='due'?'تاريخ الاستحقاق غير صالح':'تاريخ الإكمال غير صالح');
     }
-    if(field==='status'&&value!==task.status)task.completedAt=value==='done'?new Date().toISOString():null;
     task[field]=field==='title'?value.trim():value;
     return task;
    });
