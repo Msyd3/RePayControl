@@ -301,6 +301,12 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false) => {
       <h1>مساحة</h1>
       <button type="button" id="workspace-add" disabled>+ إضافة مهمة</button>
     </div>
+    <dl class="workspace-summary" aria-label="ملخص المهام">
+      <div><dt>المهمات</dt><dd data-count="total">—</dd></div>
+      <div><dt>قيد التنفيذ</dt><dd data-count="progress">—</dd></div>
+      <div><dt>المكتملة</dt><dd data-count="done">—</dd></div>
+      <div><dt>المستحقة هذا الأسبوع</dt><dd data-count="due">—</dd></div>
+    </dl>
     <p role="status" id="workspace-status"></p>
     <div class="workspace-table" tabindex="0" role="region" aria-label="جدول المهام">
       <table role="table" aria-label="المهام">
@@ -349,9 +355,30 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false) => {
   let section;
   let room;
   let roomRequest;
+  let refreshing = false;
+  let revision = 0;
+  let snapshot;
+  let refreshTimer;
   const currentLink = layout.querySelector('[aria-current="page"]');
   const pageTitle = document.title;
   const report = message => { status.textContent = message; };
+
+  function updateSummary() {
+    if (!tasks) return;
+    const today = new Date(dateKey(new Date()) + 'T00:00:00Z');
+    today.setUTCDate(today.getUTCDate() - today.getUTCDay());
+    const weekStart = today.toISOString().slice(0, 10);
+    today.setUTCDate(today.getUTCDate() + 7);
+    const nextWeek = today.toISOString().slice(0, 10);
+    const counts = {total: tasks.length, progress: 0, done: 0, due: 0};
+    for (const task of tasks) {
+      if (task.status === 'progress' || task.status === 'done') counts[task.status]++;
+      if (task.due && task.due >= weekStart && task.due < nextWeek) counts.due++;
+    }
+    for (const [key, value] of Object.entries(counts)) {
+      find('[data-count="' + key + '"]').textContent = String(value);
+    }
+  }
 
   function openSheet(task) {
     if (busy || pending.size) return;
@@ -371,13 +398,16 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false) => {
         control.value = task[field] ?? '';
         return;
       }
+      revision++;
       pending.add(control);
       control.disabled = true;
       report('جارٍ الحفظ…');
       try {
         const {task: saved} = await api('workspace', {action: 'edit', id: task.id, field, value: control.value});
+        snapshot = undefined;
         task[field] = saved[field];
         update();
+        updateSummary();
         report('تم الحفظ');
       } catch (error) {
         report(error.message);
@@ -390,6 +420,7 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false) => {
   }
 
   function render() {
+    updateSummary();
     rows.replaceChildren();
     for (const task of tasks ?? []) {
       const row = rows.insertRow();
@@ -454,11 +485,13 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false) => {
       saveAssignees.onclick = async () => {
         if (busy || pending.has(saveAssignees)) return;
         const ids = Array.from(checkboxes.querySelectorAll(':checked'), box => box.value);
+        revision++;
         pending.add(saveAssignees);
         saveAssignees.disabled = true;
         report('جارٍ الحفظ…');
         try {
           const {task: saved} = await api('workspace', {action: 'assignees', id: task.id, ids});
+          snapshot = undefined;
           task.assignees = saved.assignees;
           showAssignees();
           assignee.open = false;
@@ -529,21 +562,35 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false) => {
     }
   }
 
+  const canRefresh = () => !busy && !pending.size && !sheet.open &&
+    !rows.querySelector('input:focus,select:focus,textarea:focus,details[open]');
+
   async function loadTasks() {
-    if (tasks || busy) return;
-    busy = true;
-    report('جارٍ تحميل المهام…');
+    if (board.hidden || document.hidden || refreshing || !canRefresh()) return;
+    const initial = tasks === null;
+    const startedAtRevision = revision;
+    refreshing = true;
+    if (initial) report('جارٍ تحميل المهام…');
     try {
       const data = await api('workspace');
-      tasks = data.tasks;
-      people = new Map((data.people ?? []).map(person => [person.id, person]));
-      render();
-      add.disabled = false;
-      report('');
+      if (board.hidden || !canRefresh() || startedAtRevision !== revision) return;
+      const incoming = JSON.stringify([data.tasks, data.people ?? []]);
+      if (incoming !== snapshot) {
+        snapshot = incoming;
+        tasks = data.tasks;
+        people = new Map((data.people ?? []).map(person => [person.id, person]));
+        render();
+      } else {
+        updateSummary();
+      }
+      if (initial) {
+        add.disabled = false;
+        report('');
+      }
     } catch (error) {
-      report(error.message);
+      if (initial) report(error.message);
     } finally {
-      busy = false;
+      refreshing = false;
     }
   }
 
@@ -558,6 +605,7 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false) => {
       sheetError.textContent = 'أدخل عنوان المهمة';
       return;
     }
+    revision++;
     busy = true;
     submit.disabled = true;
     sheetError.textContent = '';
@@ -568,6 +616,7 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false) => {
         title,
         description: form.elements.description.value,
       });
+      snapshot = undefined;
       if (editing) Object.assign(editing, task);
       else tasks.push(task);
       sheet.close();
@@ -584,12 +633,14 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false) => {
   remove.onclick = async () => {
     if (busy || !editing) return;
     const id = editing.id;
+    revision++;
     busy = true;
     submit.disabled = remove.disabled = true;
     sheetError.textContent = '';
     try {
       if (!await window.confirmControlAction('حذف هذه المهمة؟')) return;
       await api('workspace', {action: 'delete', ids: [id]});
+      snapshot = undefined;
       tasks = tasks.filter(task => task.id !== id);
       sheet.close();
       render();
@@ -621,12 +672,19 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false) => {
     roomLoading.textContent = 'جارٍ تحميل غرفة البيانات…';
     roomLoading.hidden = false;
     roomRequest = (async () => {
-      const response = await fetch('/dataroom/');
-      if (!response.ok) throw Error('تعذر تحميل غرفة البيانات');
-      const documentPage = new DOMParser().parseFromString(await response.text(), 'text/html');
-      const fragments = ['room-nda', 'room-app', 'room-error', 'new-folder-dialog', 'file-viewer']
-        .map(id => documentPage.getElementById(id));
-      if (fragments.some(node => !node)) throw Error('تعذر تحميل غرفة البيانات');
+      const ids = ['room-nda', 'room-app', 'room-error', 'new-folder-dialog', 'file-viewer'];
+      let fragments;
+      for (const path of ['/dataroom/index.html', '/dataroom/']) {
+        const response = await fetch(path, {cache: 'no-cache'}).catch(() => null);
+        if (!response?.ok) continue;
+        const documentPage = new DOMParser().parseFromString(await response.text(), 'text/html');
+        const nodes = ids.map(id => documentPage.getElementById(id));
+        if (nodes.every(Boolean)) {
+          fragments = nodes;
+          break;
+        }
+      }
+      if (!fragments) throw Error('تعذر تحميل غرفة البيانات');
       if (!document.querySelector('link[data-room-style]')) {
         const css = document.createElement('link');
         css.rel = 'stylesheet';
@@ -634,13 +692,21 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false) => {
         css.dataset.roomStyle = '';
         document.head.append(css);
       }
-      await import('/dataroom/room.js?v=workspace-nav-1');
+      await import('/dataroom/room.js?v=workspace-summary-1');
+      if (typeof window.mountControlDataRoom !== 'function') throw Error('تعذر تشغيل غرفة البيانات');
       roomHost.append(...fragments);
       room = await window.mountControlDataRoom(roomHost, true);
       roomLoading.hidden = true;
     })().catch(error => {
       roomRequest = null;
-      roomLoading.textContent = error.message;
+      const message = document.createElement('p');
+      message.textContent = 'تعذر فتح غرفة البيانات. ' + error.message;
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'primary';
+      retry.textContent = 'إعادة المحاولة';
+      retry.onclick = () => { void loadRoom(); };
+      roomLoading.replaceChildren(message, retry);
     });
     return roomRequest;
   }
@@ -662,7 +728,11 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false) => {
       if (key === next) item?.setAttribute('aria-current', 'page');
       else item?.removeAttribute('aria-current');
     }
-    if (next === 'workspace') void loadTasks();
+    clearInterval(refreshTimer);
+    if (next === 'workspace') {
+      void loadTasks();
+      refreshTimer = setInterval(loadTasks, 15000);
+    }
     if (next === 'room') {
       if (room) room.activate();
       else void loadRoom();
@@ -682,6 +752,7 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false) => {
       sync();
     });
   }
+  document.addEventListener('visibilitychange', loadTasks);
   window.addEventListener('popstate', sync);
   window.addEventListener('hashchange', sync);
   sync();

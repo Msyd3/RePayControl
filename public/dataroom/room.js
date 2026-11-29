@@ -345,19 +345,19 @@ window.mountControlDataRoom = async (root, embedded = false) => {
       else history.replaceState(null, '', url);
     }
     current = id;
-    const root = id === null;
+    const atRoot = id === null;
     const folders = db.folders.filter(folder => folder.parent === id).sort((a, b) => a.number - b.number);
-    $('folder-list').hidden = !root;
-    $('folder-detail').hidden = root;
+    $('folder-list').hidden = !atRoot;
+    $('folder-detail').hidden = atRoot;
     $('folder-detail').classList.remove('room-drop-active');
-    $('folder-drop-hint').hidden = !db.admin || root;
+    $('folder-drop-hint').hidden = !db.admin || atRoot;
     const tools = $('room-admin-tools');
-    $(root ? 'root-folder-tools' : 'folder-toolbar').append(tools);
+    $(atRoot ? 'root-folder-tools' : 'folder-toolbar').append(tools);
     tools.hidden = !db.admin;
-    $('upload-file').hidden = root;
-    $(root ? 'folders' : 'nested-folders').replaceChildren(...folders.map(folderCard));
+    $('upload-file').hidden = atRoot;
+    $(atRoot ? 'folders' : 'nested-folders').replaceChildren(...folders.map(folderCard));
     $('folder-count').textContent = db.folders.filter(folder => folder.parent === null).length;
-    if (root) return;
+    if (atRoot) return;
     $('folder-title').textContent = db.folders.find(folder => folder.id === id).name;
     const files = db.files.filter(file => file.parent === id);
     $('folder-files').replaceChildren(...files.map(fileCard));
@@ -498,24 +498,36 @@ window.mountControlDataRoom = async (root, embedded = false) => {
       uploadFiles(Array.from(event.dataTransfer.files));
   });
 
-  if (!token) { location.replace('/'); return; }
-  try {
-    session = await api('session');
-    if (!embedded && session.role !== 'dataroom') {
-      location.replace('/' + location.search + (location.hash === '#workspace' ? '#workspace' : '#dataroom'));
-      return;
+  async function initialize() {
+    if (!token) { location.replace('/'); return; }
+    const errorNotice = $('room-error');
+    errorNotice.hidden = true;
+    try {
+      session = await api('session');
+      if (!embedded && session.role !== 'dataroom') {
+        location.replace('/' + location.search + (location.hash === '#workspace' ? '#workspace' : '#dataroom'));
+        return;
+      }
+      if (session.needsNda) {
+        $('nda-email').value = session.email;
+        nda.hidden = false;
+        $('nda-name').focus();
+      } else {
+        await openRoom();
+      }
+    } catch (error) {
+      const message = document.createElement('span');
+      message.textContent = error.message + ' ';
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'primary';
+      retry.textContent = 'إعادة المحاولة';
+      retry.onclick = () => { void initialize(); };
+      errorNotice.replaceChildren(message, retry);
+      errorNotice.hidden = false;
     }
-    if (session.needsNda) {
-      $('nda-email').value = session.email;
-      nda.hidden = false;
-      $('nda-name').focus();
-    } else {
-      await openRoom();
-    }
-  } catch (error) {
-    $('room-error').hidden = false;
-    $('room-error').textContent = error.message;
   }
+  await initialize();
   return {activate: () => { if (db) show(folderFromUrl()); }};
 };
 
