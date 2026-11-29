@@ -177,7 +177,7 @@ html:has(.control-layout:not([hidden])){background:#fff}
 .workspace-table :is(th,td){height:56px;padding:0 12px;border-block-end:1px solid var(--border);border-inline-end:1px solid var(--border);text-align:start}
 .workspace-table :is(th,td):last-child{border-inline-end:0}
 .workspace-table th{height:40px;background:#f5f6f7;font-size:14px}
-.workspace-table tbody tr:last-child td{border-block-end:0}
+.workspace-table tbody tr:last-child td:not(:last-child){border-inline-end:1px solid var(--border)}
 .workspace-table th:nth-child(2){width:18%}
 .workspace-table th:nth-child(3){width:16%}
 .workspace-table th:nth-child(4){width:19%}
