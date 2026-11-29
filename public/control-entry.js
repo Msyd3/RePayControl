@@ -672,12 +672,19 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false) => {
     roomLoading.textContent = 'جارٍ تحميل غرفة البيانات…';
     roomLoading.hidden = false;
     roomRequest = (async () => {
-      const response = await fetch('/dataroom/index.html', {cache: 'no-cache'});
-      if (!response.ok) throw Error('تعذر تحميل غرفة البيانات');
-      const documentPage = new DOMParser().parseFromString(await response.text(), 'text/html');
-      const fragments = ['room-nda', 'room-app', 'room-error', 'new-folder-dialog', 'file-viewer']
-        .map(id => documentPage.getElementById(id));
-      if (fragments.some(node => !node)) throw Error('تعذر تحميل غرفة البيانات');
+      const ids = ['room-nda', 'room-app', 'room-error', 'new-folder-dialog', 'file-viewer'];
+      let fragments;
+      for (const path of ['/dataroom/index.html', '/dataroom/']) {
+        const response = await fetch(path, {cache: 'no-cache'}).catch(() => null);
+        if (!response?.ok) continue;
+        const documentPage = new DOMParser().parseFromString(await response.text(), 'text/html');
+        const nodes = ids.map(id => documentPage.getElementById(id));
+        if (nodes.every(Boolean)) {
+          fragments = nodes;
+          break;
+        }
+      }
+      if (!fragments) throw Error('تعذر تحميل غرفة البيانات');
       if (!document.querySelector('link[data-room-style]')) {
         const css = document.createElement('link');
         css.rel = 'stylesheet';
