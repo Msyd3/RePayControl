@@ -282,16 +282,16 @@ document.addEventListener('click', event => {
     if (event.clientX < bounds.left || event.clientX > bounds.right ||
         event.clientY < bounds.top || event.clientY > bounds.bottom) target.close();
   }
-  document.querySelectorAll('.file-menu[open], .invite-menu[open]').forEach(menu => {
+  document.querySelectorAll('.file-menu[open], .invite-menu[open], .workspace-assignee[open]').forEach(menu => {
     if (!menu.contains(target)) menu.open = false;
   });
 });
 
 
-window.setupWorkspace = (layout, page, api, allowed) => {
+window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false) => {
   const link = layout.querySelector('[data-workspace-link]');
   link.hidden = !allowed;
-  if (!allowed || layout.querySelector('#workspace')) return;
+  if (layout.querySelector('#workspace')) return;
 
   const board = document.createElement('main');
   board.id = 'workspace';
@@ -346,7 +346,9 @@ window.setupWorkspace = (layout, page, api, allowed) => {
   let tasks = null;
   let editing = null;
   let busy = false;
-  let showing = false;
+  let section;
+  let room;
+  let roomRequest;
   const currentLink = layout.querySelector('[aria-current="page"]');
   const pageTitle = document.title;
   const report = message => { status.textContent = message; };
@@ -401,24 +403,75 @@ window.setupWorkspace = (layout, page, api, allowed) => {
       title.onclick = () => openSheet(task);
       row.insertCell().append(title);
 
-      const assignee = document.createElement('div');
+      const assignee = document.createElement('details');
       assignee.className = 'workspace-assignee';
-      const avatar = document.createElement('img');
-      avatar.alt = '';
-      avatar.width = avatar.height = 26;
-      const picker = document.createElement('select');
-      picker.setAttribute('aria-label', 'المسؤول عن ' + task.title);
-      picker.add(new Option('غير معيّن', ''));
-      for (const person of people.values()) picker.add(new Option(person.name, person.id));
-      if (task.assignee && !people.has(task.assignee)) picker.add(new Option('حساب غير متاح', task.assignee));
-      const updateAvatar = () => {
-        const id = people.get(task.assignee)?.avatarId;
-        avatar.hidden = !/^remoji-(0[1-9]|10)$/.test(id ?? '');
-        if (!avatar.hidden) avatar.src = '/assets/avatars/' + id + '-still.svg?v=repay-shapes-20261120';
+      const trigger = document.createElement('summary');
+      trigger.setAttribute('aria-label', 'المسؤولون عن ' + task.title);
+      const choices = document.createElement('div');
+      choices.className = 'workspace-assignee-options';
+      const checkboxes = document.createElement('div');
+      const saveAssignees = document.createElement('button');
+      saveAssignees.type = 'button';
+      saveAssignees.textContent = 'حفظ المسؤولين';
+      choices.append(checkboxes, saveAssignees);
+      assignee.append(trigger, choices);
+      const assigned = () => task.assignees ?? (task.assignee ? [task.assignee] : []);
+      const showAssignees = () => {
+        const chips = assigned().map(id => {
+          const person = people.get(id);
+          const chip = document.createElement('span');
+          chip.className = 'workspace-assignee-chip';
+          if (/^remoji-(0[1-9]|10)$/.test(person?.avatarId ?? '')) {
+            const image = document.createElement('img');
+            image.alt = '';
+            image.width = image.height = 22;
+            image.src = '/assets/avatars/' + person.avatarId + '-still.svg?v=repay-shapes-20261120';
+            chip.append(image);
+          }
+          const name = document.createElement('bdi');
+          name.textContent = person?.name ?? 'حساب غير متاح';
+          chip.append(name);
+          return chip;
+        });
+        trigger.replaceChildren(...(chips.length ? chips : ['تعيين مسؤول']));
       };
-      bindEdit(picker, task, 'assignee', updateAvatar);
-      updateAvatar();
-      assignee.append(avatar, picker);
+      assignee.addEventListener('toggle', () => {
+        if (!assignee.open) return;
+        for (const other of rows.querySelectorAll('.workspace-assignee[open]')) {
+          if (other !== assignee) other.open = false;
+        }
+        const ids = new Set(assigned());
+        checkboxes.replaceChildren(...[...new Set([...people.keys(), ...ids])].map(id => {
+          const label = document.createElement('label');
+          const box = document.createElement('input');
+          box.type = 'checkbox';
+          box.value = id;
+          box.checked = ids.has(id);
+          label.append(box, people.get(id)?.name ?? 'حساب غير متاح');
+          return label;
+        }));
+      });
+      saveAssignees.onclick = async () => {
+        if (busy || pending.has(saveAssignees)) return;
+        const ids = Array.from(checkboxes.querySelectorAll(':checked'), box => box.value);
+        pending.add(saveAssignees);
+        saveAssignees.disabled = true;
+        report('جارٍ الحفظ…');
+        try {
+          const {task: saved} = await api('workspace', {action: 'assignees', id: task.id, ids});
+          task.assignees = saved.assignees;
+          showAssignees();
+          assignee.open = false;
+          trigger.focus();
+          report('تم الحفظ');
+        } catch (error) {
+          report(error.message);
+        } finally {
+          pending.delete(saveAssignees);
+          saveAssignees.disabled = false;
+        }
+      };
+      showAssignees();
       row.insertCell().append(assignee);
 
       const state = document.createElement('select');
@@ -464,8 +517,8 @@ window.setupWorkspace = (layout, page, api, allowed) => {
       bindEdit(completion, task, 'completedAt', updateDates);
       updateDates();
 
-      const note = document.createElement('input');
-      note.type = 'text';
+      const note = document.createElement('textarea');
+      note.rows = 2;
       note.dir = 'auto';
       note.maxLength = 1000;
       note.setAttribute('aria-label', 'ملاحظة — ' + task.title);
@@ -550,38 +603,86 @@ window.setupWorkspace = (layout, page, api, allowed) => {
     }
   };
 
+  const roomLink = inlineRoom ? layout.querySelector('[data-room-link]') : null;
+  if (roomLink) {
+    roomLink.href = '/#dataroom';
+    currentLink.href = '/';
+  }
+  const roomHost = document.createElement('div');
+  roomHost.className = 'control-room-host';
+  roomHost.hidden = true;
+  const roomLoading = document.createElement('main');
+  roomLoading.setAttribute('role', 'status');
+  roomHost.append(roomLoading);
+  if (inlineRoom) layout.append(roomHost);
+
+  async function loadRoom() {
+    if (roomRequest) return roomRequest;
+    roomLoading.textContent = 'جارٍ تحميل غرفة البيانات…';
+    roomLoading.hidden = false;
+    roomRequest = (async () => {
+      const response = await fetch('/dataroom/');
+      if (!response.ok) throw Error('تعذر تحميل غرفة البيانات');
+      const documentPage = new DOMParser().parseFromString(await response.text(), 'text/html');
+      const fragments = ['room-nda', 'room-app', 'room-error', 'new-folder-dialog', 'file-viewer']
+        .map(id => documentPage.getElementById(id));
+      if (fragments.some(node => !node)) throw Error('تعذر تحميل غرفة البيانات');
+      if (!document.querySelector('link[data-room-style]')) {
+        const css = document.createElement('link');
+        css.rel = 'stylesheet';
+        css.href = '/dataroom/room.css?v=os-folder-navigation-1';
+        css.dataset.roomStyle = '';
+        document.head.append(css);
+      }
+      await import('/dataroom/room.js?v=workspace-nav-1');
+      roomHost.append(...fragments);
+      room = await window.mountControlDataRoom(roomHost, true);
+      roomLoading.hidden = true;
+    })().catch(error => {
+      roomRequest = null;
+      roomLoading.textContent = error.message;
+    });
+    return roomRequest;
+  }
+
+  const activeSection = () => {
+    if (allowed && location.hash === '#workspace') return 'workspace';
+    if (roomLink && location.hash === '#dataroom') return 'room';
+    return 'page';
+  };
   const sync = () => {
-    const next = location.hash === '#workspace';
-    if (next === showing) return;
-    showing = next;
-    page.hidden = showing;
-    board.hidden = !showing;
-    document.title = showing ? 'مساحة | OS' : pageTitle;
-    if (showing) {
-      currentLink?.removeAttribute('aria-current');
-      link.setAttribute('aria-current', 'page');
-      void loadTasks();
-    } else {
-      link.removeAttribute('aria-current');
-      currentLink?.setAttribute('aria-current', 'page');
+    const next = activeSection();
+    if (next === section) return;
+    section = next;
+    page.hidden = next !== 'page';
+    board.hidden = next !== 'workspace';
+    roomHost.hidden = next !== 'room';
+    document.title = next === 'workspace' ? 'مساحة | OS' : next === 'room' ? 'غرفة البيانات | OS' : pageTitle;
+    for (const [key, item] of [['page', currentLink], ['workspace', link], ['room', roomLink]]) {
+      if (key === next) item?.setAttribute('aria-current', 'page');
+      else item?.removeAttribute('aria-current');
+    }
+    if (next === 'workspace') void loadTasks();
+    if (next === 'room') {
+      if (room) room.activate();
+      else void loadRoom();
     }
   };
-  const go = hash => {
-    if (location.hash !== hash) history.pushState(null, '', location.pathname + location.search + hash);
-    layout.querySelector('.sidebar-toggle')?.setAttribute('aria-expanded', 'false');
-    sync();
-  };
   const plainClick = event => event.button === 0 && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
-  link.onclick = event => {
-    if (!plainClick(event)) return;
-    event.preventDefault();
-    go('#workspace');
-  };
-  currentLink?.addEventListener('click', event => {
-    if (!showing || !plainClick(event)) return;
-    event.preventDefault();
-    go('');
-  });
+  for (const [key, item, hash] of [['page', currentLink, ''], ['workspace', link, '#workspace'], ['room', roomLink, '#dataroom']]) {
+    item?.addEventListener('click', event => {
+      if (!plainClick(event)) return;
+      event.preventDefault();
+      if (key === activeSection()) return;
+      const url = new URL(location.href);
+      url.hash = hash;
+      if (inlineRoom) url.searchParams.delete('folder');
+      history.pushState(null, '', url);
+      layout.querySelector('.sidebar-toggle')?.setAttribute('aria-expanded', 'false');
+      sync();
+    });
+  }
+  window.addEventListener('popstate', sync);
   window.addEventListener('hashchange', sync);
   sync();
 };

@@ -223,6 +223,12 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
    if(input.action==='edit'&&input.field==='assignee'&&input.value!==''&&
     !(await workspaceUsers()).some(person=>person.id===input.value))
     throw err(400,'المسؤول غير موجود');
+   let assignees;
+   if(input.action==='assignees'){
+    if(!Array.isArray(input.ids)||input.ids.length>100||input.ids.some(id=>typeof id!=='string'||!/^\d+$/.test(id)))
+     throw err(400,'تحقق من قائمة المسؤولين');
+    assignees=new Set((await workspaceUsers()).map(person=>person.id));
+   }
    const task=await mutate(db=>{
     if(roleFor(db,s.email)!==s.role||!isAdmin(s.role))throw err(403,'غير مصرح لك');
     const tasks=db.workspaceTasks??=[];
@@ -240,6 +246,13 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
     }
     const task=tasks.find(task=>task.id===input.id);
     if(!task)throw err(404,'المهمة غير موجودة');
+    if(input.action==='assignees'){
+     const previous=task.assignees??(task.assignee?[task.assignee]:[]);
+     const ids=[...new Set(input.ids)];
+     if(ids.some(id=>!assignees.has(id)&&!previous.includes(id)))throw err(400,'المسؤول غير موجود');
+     task.assignees=ids;
+     return task;
+    }
     if(input.action==='details'){
      task.title=input.title.trim();
      task.description=input.description??task.description??task.notes??'';
@@ -255,6 +268,7 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
      if(!/^\d{4}-\d{2}-\d{2}$/.test(value)||!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==value)throw err(400,field==='due'?'تاريخ الاستحقاق غير صالح':'تاريخ الإكمال غير صالح');
     }
     task[field]=field==='title'?value.trim():value;
+    if(field==='assignee')task.assignees=value?[value]:[];
     return task;
    });
    return json(res,200,{task});
