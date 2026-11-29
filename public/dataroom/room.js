@@ -83,7 +83,7 @@ async function openRoom() {
   nda.hidden = true;
   app.hidden = false;
   show(folderFromUrl());
-
+  window.setupWorkspace($('room-layout'), app, api, db.admin);
 }
 
 function menu(kind, item) {
