@@ -286,3 +286,186 @@ document.addEventListener('click', event => {
     if (!menu.contains(target)) menu.open = false;
   });
 });
+
+
+window.setupWorkspace = (layout, page, api, allowed) => {
+  const link = layout.querySelector('[data-workspace-link]');
+  link.hidden = !allowed;
+  if (!allowed || layout.querySelector('#workspace')) return;
+
+  const board = document.createElement('main');
+  board.id = 'workspace';
+  board.hidden = true;
+  board.innerHTML = '<h1>مساحة</h1><div class="workspace-toolbar"><h2>المهام <small id="workspace-count"></small></h2><button type="button" id="workspace-delete" hidden>حذف المحدد</button></div><p role="status" id="workspace-status"></p><div class="workspace-table"><table aria-label="المهام"><thead><tr><th scope="col"><input type="checkbox" aria-label="تحديد الكل" id="workspace-select-all"></th><th scope="col">المهمة</th><th scope="col">الحالة</th><th scope="col">تاريخ الاستحقاق</th><th scope="col">الملاحظات</th></tr></thead><tbody></tbody></table></div><form class="workspace-add"><input name="title" required maxlength="180" aria-label="اسم المهمة الجديدة" placeholder="اسم المهمة الجديدة"><button type="submit">+ إضافة مهمة</button></form>';
+  layout.append(board);
+  const find = selector => board.querySelector(selector);
+  const rows = find('tbody');
+  const status = find('#workspace-status');
+  const selectAll = find('#workspace-select-all');
+  const remove = find('#workspace-delete');
+  const form = find('.workspace-add');
+  const statuses = {todo: 'لم تبدأ', progress: 'قيد التنفيذ', done: 'مكتملة', blocked: 'متعطلة'};
+  const selected = new Set();
+  const pending = new Set();
+  let tasks = null;
+  let busy = false;
+  let showing = false;
+  const currentLink = layout.querySelector('[aria-current="page"]');
+  const pageTitle = document.title;
+  const report = message => { status.textContent = message; };
+
+  function selection() {
+    selectAll.checked = Boolean(tasks?.length && selected.size === tasks.length);
+    selectAll.indeterminate = selected.size > 0 && !selectAll.checked;
+    remove.hidden = selected.size === 0;
+  }
+
+  function render() {
+    rows.replaceChildren();
+    find('#workspace-count').textContent = tasks ? String(tasks.length) : '';
+    for (const task of tasks ?? []) {
+      const row = rows.insertRow();
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.setAttribute('aria-label', 'تحديد ' + task.title);
+      checkbox.checked = selected.has(task.id);
+      checkbox.onchange = () => {
+        if (checkbox.checked) selected.add(task.id);
+        else selected.delete(task.id);
+        selection();
+      };
+      row.insertCell().append(checkbox);
+      for (const [field, label] of [['title', 'المهمة'], ['status', 'الحالة'], ['due', 'تاريخ الاستحقاق'], ['notes', 'الملاحظات']]) {
+        const control = document.createElement(field === 'status' ? 'select' : 'input');
+        control.setAttribute('aria-label', label + ' — ' + task.title);
+        if (field === 'status') {
+          for (const [value, name] of Object.entries(statuses)) control.add(new Option(name, value));
+          control.dataset.state = task.status;
+        } else {
+          control.type = field === 'due' ? 'date' : 'text';
+          control.dir = field === 'due' ? 'ltr' : 'auto';
+          if (field !== 'due') control.maxLength = field === 'title' ? 180 : 1000;
+        }
+        control.value = task[field];
+        control.onchange = async () => {
+          const value = control.value;
+          pending.add(control);
+          control.disabled = true;
+          report('جارٍ الحفظ…');
+          try {
+            const {task: saved} = await api('workspace', {action: 'edit', id: task.id, field, value});
+            task[field] = saved[field];
+            if (field === 'status') control.dataset.state = saved.status;
+            report('تم الحفظ');
+          } catch (error) {
+            report(error.message);
+          } finally {
+            control.value = task[field];
+            pending.delete(control);
+            control.disabled = false;
+          }
+        };
+        row.insertCell().append(control);
+      }
+    }
+    selection();
+  }
+
+  async function loadTasks() {
+    if (tasks || busy) return;
+    busy = true;
+    form.hidden = true;
+    report('جارٍ تحميل المهام…');
+    try {
+      ({tasks} = await api('workspace'));
+      render();
+      form.hidden = false;
+      report('');
+    } catch (error) {
+      report(error.message === 'Not found' ? 'مساحة المهام تحتاج تحديث خدمة تاروت.' : error.message);
+    } finally {
+      busy = false;
+    }
+  }
+
+  selectAll.onchange = () => {
+    selected.clear();
+    if (selectAll.checked) for (const task of tasks ?? []) selected.add(task.id);
+    render();
+  };
+
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (busy || pending.size) return;
+    const title = form.elements.title.value.trim();
+    if (!title) return;
+    busy = true;
+    const button = form.querySelector('button');
+    button.disabled = true;
+    try {
+      const {task} = await api('workspace', {action: 'add', title});
+      tasks.push(task);
+      form.reset();
+      render();
+      report('تمت إضافة المهمة');
+    } catch (error) {
+      report(error.message);
+    } finally {
+      button.disabled = false;
+      busy = false;
+    }
+  };
+
+  remove.onclick = async () => {
+    if (busy || pending.size || !selected.size) return;
+    const ids = [...selected];
+    busy = true;
+    try {
+      if (!await window.confirmControlAction('حذف المهام المحددة؟')) return;
+      await api('workspace', {action: 'delete', ids});
+      tasks = tasks.filter(task => !ids.includes(task.id));
+      selected.clear();
+      render();
+      report('تم الحذف');
+    } catch (error) {
+      report(error.message);
+    } finally {
+      busy = false;
+    }
+  };
+
+  const sync = () => {
+    const next = location.hash === '#workspace';
+    if (next === showing) return;
+    showing = next;
+    page.hidden = showing;
+    board.hidden = !showing;
+    document.title = showing ? 'مساحة | OS' : pageTitle;
+    if (showing) {
+      currentLink?.removeAttribute('aria-current');
+      link.setAttribute('aria-current', 'page');
+      void loadTasks();
+    } else {
+      link.removeAttribute('aria-current');
+      currentLink?.setAttribute('aria-current', 'page');
+    }
+  };
+  const go = hash => {
+    if (location.hash !== hash) history.pushState(null, '', location.pathname + location.search + hash);
+    layout.querySelector('.sidebar-toggle')?.setAttribute('aria-expanded', 'false');
+    sync();
+  };
+  const plainClick = event => event.button === 0 && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
+  link.onclick = event => {
+    if (!plainClick(event)) return;
+    event.preventDefault();
+    go('#workspace');
+  };
+  currentLink?.addEventListener('click', event => {
+    if (!showing || !plainClick(event)) return;
+    event.preventDefault();
+    go('');
+  });
+  window.addEventListener('hashchange', sync);
+  sync();
+};
