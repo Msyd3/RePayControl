@@ -171,16 +171,16 @@ html:has(.control-layout:not([hidden])){background:#fff}
 #workspace-add:hover:not(:disabled){background:#dfe2e7}
 #workspace-status{font-size:14px;color:var(--muted)}
 #workspace-status:empty,.workspace-sheet-error:empty{display:none}
-.workspace-table{overflow-x:auto;border:1px solid var(--border);border-inline-start:5px solid #4e8df0;border-radius:10px;background:white}
-.workspace-table table{width:100%;min-width:690px;border-collapse:collapse;table-layout:fixed}
+.workspace-table{container-type:inline-size;border:1px solid var(--border);border-inline-start:5px solid #4e8df0;border-radius:10px;background:white}
+.workspace-table table{width:100%;border-collapse:collapse;table-layout:fixed}
 .workspace-table :is(th,td){height:56px;padding:0 12px;border-block-end:1px solid var(--border);border-inline-end:1px solid var(--border);text-align:start}
 .workspace-table :is(th,td):last-child{border-inline-end:0}
 .workspace-table th{height:40px;background:#f5f6f7;font-size:14px}
 .workspace-table tbody tr:last-child td{border-block-end:0}
-.workspace-table th:nth-child(2){width:22%}
-.workspace-table th:nth-child(3){width:17%}
-.workspace-table th:nth-child(4){width:140px}
-.workspace-table th:nth-child(5){width:22%}
+.workspace-table th:nth-child(2){width:18%}
+.workspace-table th:nth-child(3){width:16%}
+.workspace-table th:nth-child(4){width:19%}
+.workspace-table th:nth-child(5){width:15%}
 .workspace-task-title{display:flex;align-items:center;gap:10px;width:100%;padding:6px 0;background:none;border:0;text-align:start}
 .workspace-task-title bdi{overflow-wrap:anywhere}
 .workspace-task-title:hover{text-decoration:underline}
@@ -207,3 +207,36 @@ html:has(.control-layout:not([hidden])){background:#fff}
 .workspace-sheet-actions button{flex:1;min-height:44px}
 .workspace-table :is(input,select):focus,.workspace-sheet :is(input,textarea):focus{outline:0;box-shadow:none;background-color:#e7eaf0}
 .workspace-sheet-error{color:#9d253b}
+
+.workspace-table :is(input,select){font-size:16px}
+.workspace-due{display:flex;align-items:center;gap:4px;min-width:0}
+.workspace-due input{flex:1}
+.workspace-overdue{display:grid;place-items:center;flex:none;width:18px;height:18px;border:1px solid currentColor;border-radius:50%;color:#a8243d;font:bold 12px/1 Arial,sans-serif}
+.workspace-table time{display:inline-block;white-space:nowrap;font-size:14px;color:var(--muted)}
+@container (max-width:760px){
+ .workspace-table thead{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}
+ .workspace-table :is(table,tbody){display:block}
+ .workspace-table tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:10px;gap:8px;border-block-end:1px solid var(--border)}
+ .workspace-table tr:last-child{border-block-end:0}
+ .workspace-table td{display:flex;flex-direction:column;gap:2px;min-width:0;height:auto;padding:4px 8px;border:0}
+ .workspace-table td::before{content:attr(data-label);font-size:12px;color:var(--muted)}
+ .workspace-table td:first-child,.workspace-table td:last-child{grid-column:1/-1}
+ .workspace-table td:first-child::before{content:none}
+ .workspace-table td.workspace-state{padding:4px 8px;border-radius:6px}
+ .workspace-table td.workspace-state select{min-height:34px}
+}
+@media(max-width:600px){
+ #room-invites{font-size:14px;max-height:calc(100dvh - 24px);overflow:auto}
+ #room-invites header{margin-bottom:10px}
+ #room-invites h2{font-size:18px}
+ #invite-form{gap:8px}
+ #invite-form label{font-size:13px}
+ #invite-form .invite-submit{font-size:14px}
+ .invite-row-heading{grid-template-columns:36px minmax(0,1fr) auto;gap:2px 6px}
+ .invite-identity bdi{font-size:13px}
+ .invite-account-role{grid-area:2/2;padding:0;font-size:12px}
+ .invite-account-role::before{content:none}
+ .invite-badge{grid-area:1/3;margin-block-start:4px}
+ .invite-menu summary{width:36px}
+ .invite-expiry{font-size:11px}
+}

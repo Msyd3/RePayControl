@@ -51,7 +51,7 @@ function issuesTable(issues){
 }
 function sections(report){
   const snapshot=report.pocSnapshot;
-  const pocLabels={users:'عدد المستخدمين',conversations:'عدد المحادثات',transferRequests:'طلبات التحويل المسجّلة'};
+  const pocLabels={users:'عدد المستخدمين',conversations:'عدد المحادثات',transferRequests:'عمليات التحويل'};
   const pocMetrics=Object.entries(pocLabels).map(([key,label])=>({
     label,value:snapshot?.state==='connected'?snapshot.metrics[key]:null
   }));
