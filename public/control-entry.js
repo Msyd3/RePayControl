@@ -302,13 +302,13 @@ window.setupWorkspace = (layout, page, api, allowed) => {
       <button type="button" id="workspace-add" disabled>+ إضافة مهمة</button>
     </div>
     <p role="status" id="workspace-status"></p>
-    <div class="workspace-table" tabindex="0" role="region" aria-label="جدول المهام">
-      <table aria-label="المهام">
+    <div class="workspace-table">
+      <table role="table" aria-label="المهام">
         <thead><tr>
           <th scope="col">المهمة</th><th scope="col">المسؤول</th>
-          <th scope="col">الحالة</th><th scope="col">تاريخ الاستحقاق</th><th scope="col">ملاحظة</th>
+          <th scope="col">الحالة</th><th scope="col">تاريخ الاستحقاق</th><th scope="col">تاريخ الإكمال</th><th scope="col">ملاحظة</th>
         </tr></thead>
-        <tbody></tbody>
+        <tbody role="rowgroup"></tbody>
       </table>
     </div>
     <dialog class="workspace-sheet" aria-labelledby="workspace-sheet-title">
@@ -334,6 +334,13 @@ window.setupWorkspace = (layout, page, api, allowed) => {
   const submit = form.querySelector('[type=submit]');
   const sheetError = find('.workspace-sheet-error');
   const statuses = {todo: 'Not started', progress: 'In progress', done: 'Done', blocked: 'Hold'};
+  const dateInRiyadh = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit',
+  });
+  const dateKey = date => {
+    const parts = Object.fromEntries(dateInRiyadh.formatToParts(date).map(({type,value}) => [type,value]));
+    return [parts.year, parts.month, parts.day].join('-');
+  };
   const pending = new Set();
   let people = new Map();
   let tasks = null;
@@ -368,6 +375,7 @@ window.setupWorkspace = (layout, page, api, allowed) => {
       try {
         const {task: saved} = await api('workspace', {action: 'edit', id: task.id, field, value: control.value});
         task[field] = saved[field];
+        if (field === 'status') task.completedAt = saved.completedAt;
         update();
         report('تم الحفظ');
       } catch (error) {
@@ -418,7 +426,6 @@ window.setupWorkspace = (layout, page, api, allowed) => {
       state.dir = 'ltr';
       state.setAttribute('aria-label', 'حالة ' + task.title);
       for (const [value, label] of Object.entries(statuses)) state.add(new Option(label, value));
-      bindEdit(state, task, 'status', () => { row.dataset.state = task.status; });
       const stateCell = row.insertCell();
       stateCell.className = 'workspace-state';
       stateCell.append(state);
@@ -427,8 +434,34 @@ window.setupWorkspace = (layout, page, api, allowed) => {
       due.type = 'date';
       due.dir = 'ltr';
       due.setAttribute('aria-label', 'تاريخ استحقاق ' + task.title);
-      bindEdit(due, task, 'due');
-      row.insertCell().append(due);
+      const dueField = document.createElement('div');
+      dueField.className = 'workspace-due';
+      const overdue = document.createElement('span');
+      overdue.className = 'workspace-overdue';
+      overdue.setAttribute('role', 'img');
+      overdue.setAttribute('aria-label', 'متأخرة عن تاريخ الاستحقاق');
+      overdue.title = 'متأخرة عن تاريخ الاستحقاق';
+      overdue.textContent = '!';
+      dueField.append(due, overdue);
+      row.insertCell().append(dueField);
+
+      const completion = document.createElement('time');
+      completion.dir = 'ltr';
+      row.insertCell().append(completion);
+      const updateDates = () => {
+        row.dataset.state = task.status;
+        const parsed = Date.parse(task.completedAt ?? '');
+        const finished = task.status === 'done' && Number.isFinite(parsed);
+        const day = finished ? dateKey(new Date(parsed)) : '';
+        completion.textContent = day || '—';
+        if (day) completion.dateTime = day;
+        else completion.removeAttribute('datetime');
+        const comparison = task.status === 'done' ? day : dateKey(new Date());
+        overdue.hidden = !(task.due && comparison && task.due < comparison);
+      };
+      bindEdit(state, task, 'status', updateDates);
+      bindEdit(due, task, 'due', updateDates);
+      updateDates();
 
       const note = document.createElement('input');
       note.type = 'text';
@@ -437,6 +470,11 @@ window.setupWorkspace = (layout, page, api, allowed) => {
       note.setAttribute('aria-label', 'ملاحظة — ' + task.title);
       bindEdit(note, task, 'notes');
       row.insertCell().append(note);
+      row.setAttribute('role', 'row');
+      for (const cell of row.cells) {
+        cell.setAttribute('role', 'cell');
+        cell.dataset.label = find('thead').rows[0].cells[cell.cellIndex].textContent;
+      }
     }
   }
 
