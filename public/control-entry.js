@@ -57,14 +57,14 @@ window.setupControlInvitations = api => {
   const trigger = document.getElementById('open-invites');
   const template = document.createElement('template');
   template.innerHTML = `<dialog id="room-invites" class="invites-dialog" aria-labelledby="invites-title">
-<header><h2 id="invites-title">الدعوات والصلاحيات</h2><form method="dialog"><button class="invite-close" aria-label="إغلاق">×</button></form></header>
+<header><h2 id="invites-title">الصلاحيات</h2><form method="dialog"><button class="invite-close" aria-label="إغلاق">×</button></form></header>
 <form id="invite-form">
 <label>البريد الإلكتروني <input name="email" type="email" dir="ltr" required></label>
 <label>الصلاحية <select name="role"><option value="dataroom">البيانات</option><option value="viewer">متصفح</option><option value="team">فريق</option><option value="admin">مدير</option></select></label>
 <label id="invite-duration-field">مدة الوصول <select name="days"><option value="7">7 أيام</option><option value="14">14 يومًا</option><option value="30">30 يومًا</option></select></label>
 <button class="invite-submit">إضافة دعوة</button>
 </form>
-<p id="invite-status" role="status"></p><h3 class="invite-list-title">الدعوات</h3><ul id="invite-list"></ul>
+<p id="invite-status" role="status"></p><ul id="invite-list"></ul>
 </dialog>`;
   document.body.append(template.content);
   const $ = id => document.getElementById(id);
@@ -89,7 +89,7 @@ window.setupControlInvitations = api => {
         status.className = 'invite-badge';
         status.dataset.status = invite.status;
         status.textContent = statusLabels[invite.status] ?? invite.status;
-        identity.append(email, status);
+        identity.append(email);
         const expiry = new Date(invite.expiresAt);
         if (invite.expiresAt === null || Number.isFinite(expiry.getTime())) {
           const expiryLabel = document.createElement('span');
@@ -99,15 +99,13 @@ window.setupControlInvitations = api => {
         }
         const heading = document.createElement('div');
         heading.className = 'invite-row-heading';
-        heading.append(identity);
+        const role = document.createElement('span');
+        role.className = 'invite-account-role';
+        role.textContent = roleLabels[invite.role] ?? invite.role;
+        heading.append(identity, role, status);
         row.append(heading);
 
-        if (invite.editable === false || ['Expired', 'Revoked'].includes(invite.status)) {
-          const role = document.createElement('span');
-          role.textContent = roleLabels[invite.role];
-          heading.append(role);
-          return row;
-        }
+        if (invite.editable === false || ['Expired', 'Revoked'].includes(invite.status)) return row;
 
         const actions = document.createElement('div');
         actions.className = 'invite-actions';
@@ -120,7 +118,7 @@ window.setupControlInvitations = api => {
         const choices = document.createElement('div');
         choices.className = 'invite-menu-items';
         menu.append(summary, choices);
-        heading.append(menu);
+        heading.prepend(menu);
         menu.addEventListener('toggle', () => {
           if (menu.open) row.parentElement?.querySelectorAll('.invite-menu[open]').forEach(other => {
             if (other !== menu) other.open = false;
