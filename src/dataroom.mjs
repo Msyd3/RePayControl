@@ -93,7 +93,7 @@ async function convertOfficePreview(bytes, extension) {
  }
 }
 
-export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,convertOffice=convertOfficePreview){
+export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,convertOffice=convertOfficePreview,workspaceUsers=async()=>[]){
  const sessions=new Map(),limits=new Map();let serial=Promise.resolve();
  let officePreview;
  const sharedStorage = env.DATAROOM_STORAGE_MODE === 'shared';
@@ -212,17 +212,23 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
   if(route==='logout'&&req.method==='POST'){sessions.delete((req.headers.authorization||'').slice(7));return json(res,200,{ok:true});}
   if(route==='workspace'){
    if(!admin)throw err(403,'غير مصرح لك بدخول مساحة المهام');
-   if(req.method==='GET')return json(res,200,{tasks:currentDb.workspaceTasks??[]});
+   if(req.method==='GET')return json(res,200,{tasks:currentDb.workspaceTasks??[],people:await workspaceUsers()});
    if(req.method!=='POST')return json(res,405,{error:'طريقة الطلب غير مدعومة'});
    const input=await body(req);
    if(!input||typeof input!=='object')throw err(400,'طلب غير صالح');
+   const details=['add','details'].includes(input.action);
+   if(details&&(typeof input.title!=='string'||!input.title.trim()||input.title.length>180||
+    (input.description!==undefined&&(typeof input.description!=='string'||input.description.length>1000))))
+    throw err(400,'تحقق من عنوان المهمة ووصفها');
+   if(input.action==='edit'&&input.field==='assignee'&&input.value!==''&&
+    !(await workspaceUsers()).some(person=>person.id===input.value))
+    throw err(400,'المسؤول غير موجود');
    const task=await mutate(db=>{
     if(roleFor(db,s.email)!==s.role||!isAdmin(s.role))throw err(403,'غير مصرح لك');
     const tasks=db.workspaceTasks??=[];
     if(input.action==='add'){
-     if(typeof input.title!=='string'||!input.title.trim()||input.title.length>180)throw err(400,'أدخل اسم مهمة صالحًا');
      if(tasks.length>=500)throw err(409,'بلغت الحد الأقصى للمهام');
-     const task={id:randomBytes(16).toString('hex'),title:input.title.trim(),status:'todo',due:'',notes:''};
+     const task={id:randomBytes(16).toString('hex'),title:input.title.trim(),status:'todo',due:'',description:input.description??'',assignee:''};
      tasks.push(task);
      return task;
     }
@@ -232,10 +238,15 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
      db.workspaceTasks=tasks.filter(task=>!ids.has(task.id));
      return null;
     }
-    const {field,value}=input;
-    if(input.action!=='edit'||!['title','status','due','notes'].includes(field)||typeof value!=='string')throw err(400,'تعديل غير صالح');
     const task=tasks.find(task=>task.id===input.id);
     if(!task)throw err(404,'المهمة غير موجودة');
+    if(input.action==='details'){
+     task.title=input.title.trim();
+     task.description=input.description??task.description??task.notes??'';
+     return task;
+    }
+    const {field,value}=input;
+    if(input.action!=='edit'||!['title','status','due','notes','assignee'].includes(field)||typeof value!=='string')throw err(400,'تعديل غير صالح');
     if(field==='title'&&(!value.trim()||value.length>180))throw err(400,'أدخل اسم مهمة صالحًا');
     if(field==='notes'&&value.length>1000)throw err(400,'الملاحظات طويلة جدًا');
     if(field==='status'&&!['todo','progress','done','blocked'].includes(value))throw err(400,'الحالة غير صالحة');
