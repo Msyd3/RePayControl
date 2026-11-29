@@ -302,7 +302,7 @@ window.setupWorkspace = (layout, page, api, allowed) => {
       <button type="button" id="workspace-add" disabled>+ إضافة مهمة</button>
     </div>
     <p role="status" id="workspace-status"></p>
-    <div class="workspace-table">
+    <div class="workspace-table" tabindex="0" role="region" aria-label="جدول المهام">
       <table role="table" aria-label="المهام">
         <thead><tr>
           <th scope="col">المهمة</th><th scope="col">المسؤول</th>
@@ -340,12 +340,6 @@ window.setupWorkspace = (layout, page, api, allowed) => {
   const dateKey = date => {
     const parts = Object.fromEntries(dateInRiyadh.formatToParts(date).map(({type,value}) => [type,value]));
     return [parts.year, parts.month, parts.day].join('-');
-  };
-  const compactLabel = className => {
-    const label = document.createElement('span');
-    label.className = 'workspace-compact-label ' + className;
-    label.setAttribute('aria-hidden', 'true');
-    return label;
   };
   const pending = new Set();
   let people = new Map();
@@ -418,17 +412,14 @@ window.setupWorkspace = (layout, page, api, allowed) => {
       picker.add(new Option('غير معيّن', ''));
       for (const person of people.values()) picker.add(new Option(person.name, person.id));
       if (task.assignee && !people.has(task.assignee)) picker.add(new Option('حساب غير متاح', task.assignee));
-      const assigneeName = compactLabel('');
       const updateAvatar = () => {
-        const person = people.get(task.assignee);
-        const id = person?.avatarId;
-        assigneeName.textContent = person?.name ?? (task.assignee ? 'غير متاح' : '—');
+        const id = people.get(task.assignee)?.avatarId;
         avatar.hidden = !/^remoji-(0[1-9]|10)$/.test(id ?? '');
         if (!avatar.hidden) avatar.src = '/assets/avatars/' + id + '-still.svg?v=repay-shapes-20261120';
       };
       bindEdit(picker, task, 'assignee', updateAvatar);
       updateAvatar();
-      assignee.append(avatar, picker, assigneeName);
+      assignee.append(avatar, picker);
       row.insertCell().append(assignee);
 
       const state = document.createElement('select');
@@ -437,8 +428,7 @@ window.setupWorkspace = (layout, page, api, allowed) => {
       for (const [value, label] of Object.entries(statuses)) state.add(new Option(label, value));
       const stateCell = row.insertCell();
       stateCell.className = 'workspace-state';
-      const stateLabel = compactLabel('workspace-status-label');
-      stateCell.append(state, stateLabel);
+      stateCell.append(state);
 
       const due = document.createElement('input');
       due.type = 'date';
@@ -452,33 +442,18 @@ window.setupWorkspace = (layout, page, api, allowed) => {
       overdue.setAttribute('aria-label', 'متأخرة عن تاريخ الاستحقاق');
       overdue.title = 'متأخرة عن تاريخ الاستحقاق';
       overdue.textContent = '!';
-      const dueLabel = compactLabel('workspace-date-label');
-      dueLabel.dir = 'ltr';
-      dueField.append(due, dueLabel, overdue);
+      dueField.append(due, overdue);
       row.insertCell().append(dueField);
 
       const completion = document.createElement('time');
       completion.dir = 'ltr';
       row.insertCell().append(completion);
-      const setCompactDate = (element, value) => {
-        element.textContent = value ? value.slice(5).replace('-', '/') : '—';
-        if (value) {
-          const year = document.createElement('small');
-          year.textContent = value.slice(0,4);
-          element.append(year);
-        }
-      };
-      const completionLabel = compactLabel('workspace-date-label');
-      completion.after(completionLabel);
       const updateDates = () => {
-        stateLabel.textContent = statuses[task.status];
-        setCompactDate(dueLabel, task.due);
         row.dataset.state = task.status;
         const parsed = Date.parse(task.completedAt ?? '');
         const finished = task.status === 'done' && Number.isFinite(parsed);
         const day = finished ? dateKey(new Date(parsed)) : '';
         completion.textContent = day || '—';
-        setCompactDate(completionLabel, day);
         if (day) completion.dateTime = day;
         else completion.removeAttribute('datetime');
         const comparison = task.status === 'done' ? day : dateKey(new Date());

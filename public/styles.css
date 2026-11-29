@@ -171,8 +171,9 @@ html:has(.control-layout:not([hidden])){background:#fff}
 #workspace-add:hover:not(:disabled){background:#dfe2e7}
 #workspace-status{font-size:14px;color:var(--muted)}
 #workspace-status:empty,.workspace-sheet-error:empty{display:none}
-.workspace-table{container-type:inline-size;border:1px solid var(--border);border-inline-start:5px solid #4e8df0;border-radius:10px;background:white}
-.workspace-table table{width:100%;border-collapse:collapse;table-layout:fixed}
+.workspace-table{overflow-x:auto;scrollbar-width:none;border:1px solid var(--border);border-inline-start:5px solid #4e8df0;border-radius:10px;background:white}
+.workspace-table::-webkit-scrollbar{display:none}
+.workspace-table table{width:100%;min-width:850px;border-collapse:collapse;table-layout:fixed}
 .workspace-table :is(th,td){height:56px;padding:0 12px;border-block-end:1px solid var(--border);border-inline-end:1px solid var(--border);text-align:start}
 .workspace-table :is(th,td):last-child{border-inline-end:0}
 .workspace-table th{height:40px;background:#f5f6f7;font-size:14px}
@@ -213,25 +214,6 @@ html:has(.control-layout:not([hidden])){background:#fff}
 .workspace-due input{flex:1}
 .workspace-overdue{display:grid;place-items:center;flex:none;width:18px;height:18px;border:1px solid currentColor;border-radius:50%;color:#a8243d;font:bold 12px/1 Arial,sans-serif}
 .workspace-table time{display:inline-block;white-space:nowrap;font-size:14px;color:var(--muted)}
-.workspace-compact-label{display:none}
-@container (max-width:760px){
- .workspace-table :is(th,td){position:relative;height:48px;padding:4px 3px;font-size:13px;overflow-wrap:anywhere;text-align:center}
- .workspace-table th{height:42px;line-height:1.15}
- .workspace-table th:nth-child(2){width:17%}
- .workspace-table th:nth-child(3){width:17%}
- .workspace-table th:nth-child(4),.workspace-table th:nth-child(5){width:15%}
- .workspace-task-title{justify-content:center;font-size:13px}
- .workspace-assignee,.workspace-due{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
- .workspace-assignee img{width:18px;height:18px}
- .workspace-table .workspace-compact-label{display:block;line-height:1.15}
- .workspace-date-label small{display:block;font-size:10px;color:var(--muted)}
- .workspace-status-label{font-weight:700;padding:2px}
- .workspace-table time{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}
- .workspace-table :is(select,input[type=date]){position:absolute;inset:0;z-index:1;height:100%;margin:0;opacity:0}
- .workspace-table td:focus-within{box-shadow:inset 0 0 0 1px #8195b0}
- .workspace-overdue{width:13px;height:13px;font-size:9px}
- .workspace-table input[type=text]{text-align:start}
-}
 @media(max-width:600px){
  #room-invites{font-size:14px;max-height:calc(100dvh - 24px);overflow:auto}
  #room-invites header{margin-bottom:10px}
