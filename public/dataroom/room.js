@@ -345,19 +345,19 @@ window.mountControlDataRoom = async (root, embedded = false) => {
       else history.replaceState(null, '', url);
     }
     current = id;
-    const root = id === null;
+    const atRoot = id === null;
     const folders = db.folders.filter(folder => folder.parent === id).sort((a, b) => a.number - b.number);
-    $('folder-list').hidden = !root;
-    $('folder-detail').hidden = root;
+    $('folder-list').hidden = !atRoot;
+    $('folder-detail').hidden = atRoot;
     $('folder-detail').classList.remove('room-drop-active');
-    $('folder-drop-hint').hidden = !db.admin || root;
+    $('folder-drop-hint').hidden = !db.admin || atRoot;
     const tools = $('room-admin-tools');
-    $(root ? 'root-folder-tools' : 'folder-toolbar').append(tools);
+    $(atRoot ? 'root-folder-tools' : 'folder-toolbar').append(tools);
     tools.hidden = !db.admin;
-    $('upload-file').hidden = root;
-    $(root ? 'folders' : 'nested-folders').replaceChildren(...folders.map(folderCard));
+    $('upload-file').hidden = atRoot;
+    $(atRoot ? 'folders' : 'nested-folders').replaceChildren(...folders.map(folderCard));
     $('folder-count').textContent = db.folders.filter(folder => folder.parent === null).length;
-    if (root) return;
+    if (atRoot) return;
     $('folder-title').textContent = db.folders.find(folder => folder.id === id).name;
     const files = db.files.filter(file => file.parent === id);
     $('folder-files').replaceChildren(...files.map(fileCard));
