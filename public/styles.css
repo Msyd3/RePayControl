@@ -102,13 +102,18 @@
 #invite-list{padding:0;list-style:none}
 #invite-list li{overflow-wrap:anywhere}
 #invite-list button{flex:none}
-.invite-list-title{font-size:16px;margin:20px 0 8px}
 #invite-list li{border-top:1px solid #ededed;padding:10px 0;margin:0}
-.invite-row-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
-.invite-identity,.invite-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0}
-.invite-badge{font-size:12px;border-radius:99px;padding:4px 9px;background:#eeeeee;color:#4b4b4b}
-.invite-badge[data-status=Pending]{background:#fff2dc;color:#78551f}
+.invite-row-heading{display:grid;grid-template-columns:44px minmax(0,1fr) auto auto;align-items:start;gap:clamp(4px,2vw,16px);direction:rtl}
+.invite-identity{grid-column:2;display:grid;gap:2px;min-width:0;padding-block:6px;text-align:start}
+.invite-identity bdi{justify-self:start;min-width:0;max-width:100%;overflow-wrap:anywhere}
+.invite-expiry{font-size:12px;color:#676767}
+.invite-account-role{padding-block:6px}
+.invite-account-role::before{content:"-";margin-inline-end:5px;color:#676767}
+.invite-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0}
+.invite-badge{justify-self:end;margin-block-start:4px;white-space:nowrap;font-size:12px;border-radius:99px;padding:4px 9px;background:#eeeeee;color:#4b4b4b}
+.invite-badge[data-status=Invited],.invite-badge[data-status=Pending]{background:#fff2dc;color:#78551f}
 .invite-badge[data-status=Accepted],.invite-badge[data-status=Active]{background:#e9f3eb;color:#345f3e}
+.invite-badge[data-status=Revoked]{background:#fbe8e8;color:#982b2b}
 .invites-dialog :is(input,select,textarea){font-size:16px;border:0;background:#f6f6f6}
 .invites-dialog :is(input,select,textarea,button,summary):focus-visible{outline:none;box-shadow:none;background:#e7e7e7}
 .invites-dialog input:focus,.invites-dialog select:focus,.invites-dialog textarea:focus{outline:none;box-shadow:none;background:#ededed}
@@ -116,10 +121,10 @@
 #invite-form input{background:#ececec}
 #invite-form input:focus{background:#e4e4e4}
 .invite-actions select{height:44px;padding:0 8px;border-radius:8px}
-.invite-menu{position:relative;flex:none;margin-inline-start:auto}
+.invite-menu{grid-column:1;position:relative}
 .invite-menu summary{display:grid;place-items:center;width:44px;height:44px;list-style:none;border-radius:8px;cursor:pointer;font:24px/1 Arial,sans-serif}
 .invite-menu summary::-webkit-details-marker{display:none}
-.invite-menu-items{position:absolute;inset-inline-end:0;top:100%;z-index:2;display:grid;min-width:106px;padding:4px;border-radius:10px;background:#fff;box-shadow:0 4px 16px #0002}
+.invite-menu-items{position:absolute;inset-inline-start:0;top:100%;z-index:2;display:grid;min-width:106px;padding:4px;border-radius:10px;background:#fff;box-shadow:0 4px 16px #0002}
 .invite-menu-items button,.invite-menu-items .invite-email-link{background:white;text-align:start}
 .invite-menu-items :is(button,a):hover{background:#ededed}
 .invite-actions{margin-top:12px}
