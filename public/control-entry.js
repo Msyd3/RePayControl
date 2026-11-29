@@ -375,7 +375,6 @@ window.setupWorkspace = (layout, page, api, allowed) => {
       try {
         const {task: saved} = await api('workspace', {action: 'edit', id: task.id, field, value: control.value});
         task[field] = saved[field];
-        if (field === 'status') task.completedAt = saved.completedAt;
         update();
         report('تم الحفظ');
       } catch (error) {
@@ -445,22 +444,24 @@ window.setupWorkspace = (layout, page, api, allowed) => {
       dueField.append(due, overdue);
       row.insertCell().append(dueField);
 
-      const completion = document.createElement('time');
+      const completion = document.createElement('input');
+      completion.type = 'date';
       completion.dir = 'ltr';
+      completion.setAttribute('aria-label', 'تاريخ إكمال ' + task.title);
+      const priorCompletion = task.completedAt ?? '';
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(priorCompletion)) {
+        const parsed = Date.parse(priorCompletion);
+        task.completedAt = Number.isFinite(parsed) ? dateKey(new Date(parsed)) : '';
+      }
       row.insertCell().append(completion);
       const updateDates = () => {
         row.dataset.state = task.status;
-        const parsed = Date.parse(task.completedAt ?? '');
-        const finished = task.status === 'done' && Number.isFinite(parsed);
-        const day = finished ? dateKey(new Date(parsed)) : '';
-        completion.textContent = day || '—';
-        if (day) completion.dateTime = day;
-        else completion.removeAttribute('datetime');
-        const comparison = task.status === 'done' ? day : dateKey(new Date());
+        const comparison = task.completedAt || (task.status !== 'done' ? dateKey(new Date()) : '');
         overdue.hidden = !(task.due && comparison && task.due < comparison);
       };
       bindEdit(state, task, 'status', updateDates);
       bindEdit(due, task, 'due', updateDates);
+      bindEdit(completion, task, 'completedAt', updateDates);
       updateDates();
 
       const note = document.createElement('input');
