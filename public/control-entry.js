@@ -311,8 +311,8 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false) => {
     <div class="workspace-table" tabindex="0" role="region" aria-label="جدول المهام">
       <table role="table" aria-label="المهام">
         <thead><tr>
-          <th scope="col">المهمة</th><th scope="col">المسؤول</th>
-          <th scope="col">الحالة</th><th scope="col">تاريخ الاستحقاق</th><th scope="col">تاريخ الإكمال</th><th scope="col">ملاحظة</th>
+          <th scope="col">المهمة</th><th scope="col">الحالة</th>
+          <th scope="col">المسؤول</th><th scope="col">تاريخ الاستحقاق</th><th scope="col">تاريخ الإكمال</th><th scope="col">ملاحظة</th>
         </tr></thead>
         <tbody role="rowgroup"></tbody>
       </table>
@@ -434,6 +434,14 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false) => {
       title.onclick = () => openSheet(task);
       row.insertCell().append(title);
 
+      const state = document.createElement('select');
+      state.dir = 'ltr';
+      state.setAttribute('aria-label', 'حالة ' + task.title);
+      for (const [value, label] of Object.entries(statuses)) state.add(new Option(label, value));
+      const stateCell = row.insertCell();
+      stateCell.className = 'workspace-state';
+      stateCell.append(state);
+
       const assignee = document.createElement('details');
       assignee.className = 'workspace-assignee';
       const trigger = document.createElement('summary');
@@ -506,14 +514,6 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false) => {
       };
       showAssignees();
       row.insertCell().append(assignee);
-
-      const state = document.createElement('select');
-      state.dir = 'ltr';
-      state.setAttribute('aria-label', 'حالة ' + task.title);
-      for (const [value, label] of Object.entries(statuses)) state.add(new Option(label, value));
-      const stateCell = row.insertCell();
-      stateCell.className = 'workspace-state';
-      stateCell.append(state);
 
       const due = document.createElement('input');
       due.type = 'date';
