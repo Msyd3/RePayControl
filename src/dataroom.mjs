@@ -254,6 +254,7 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
      const date=new Date(value);
      if(!/^\d{4}-\d{2}-\d{2}$/.test(value)||!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==value)throw err(400,'تاريخ الاستحقاق غير صالح');
     }
+    if(field==='status'&&value!==task.status)task.completedAt=value==='done'?new Date().toISOString():null;
     task[field]=field==='title'?value.trim():value;
     return task;
    });
