@@ -210,6 +210,44 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
   }
   const s=session(req);const currentDb=await readIndex();const role=roleFor(currentDb,s.email);if(!role||role!==s.role)throw err(403,'انتهت أو ألغيت صلاحية الوصول');const admin=isAdmin(role);
   if(route==='logout'&&req.method==='POST'){sessions.delete((req.headers.authorization||'').slice(7));return json(res,200,{ok:true});}
+  if(route==='workspace'){
+   if(!admin)throw err(403,'غير مصرح لك بدخول مساحة المهام');
+   if(req.method==='GET')return json(res,200,{tasks:currentDb.workspaceTasks??[]});
+   if(req.method!=='POST')return json(res,405,{error:'طريقة الطلب غير مدعومة'});
+   const input=await body(req);
+   if(!input||typeof input!=='object')throw err(400,'طلب غير صالح');
+   const task=await mutate(db=>{
+    if(roleFor(db,s.email)!==s.role||!isAdmin(s.role))throw err(403,'غير مصرح لك');
+    const tasks=db.workspaceTasks??=[];
+    if(input.action==='add'){
+     if(typeof input.title!=='string'||!input.title.trim()||input.title.length>180)throw err(400,'أدخل اسم مهمة صالحًا');
+     if(tasks.length>=500)throw err(409,'بلغت الحد الأقصى للمهام');
+     const task={id:randomBytes(16).toString('hex'),title:input.title.trim(),status:'todo',due:'',notes:''};
+     tasks.push(task);
+     return task;
+    }
+    if(input.action==='delete'){
+     if(!Array.isArray(input.ids)||!input.ids.length||input.ids.length>500||input.ids.some(id=>typeof id!=='string'||!/^[a-f0-9]{32}$/.test(id)))throw err(400,'تحديد غير صالح');
+     const ids=new Set(input.ids);
+     db.workspaceTasks=tasks.filter(task=>!ids.has(task.id));
+     return null;
+    }
+    const {field,value}=input;
+    if(input.action!=='edit'||!['title','status','due','notes'].includes(field)||typeof value!=='string')throw err(400,'تعديل غير صالح');
+    const task=tasks.find(task=>task.id===input.id);
+    if(!task)throw err(404,'المهمة غير موجودة');
+    if(field==='title'&&(!value.trim()||value.length>180))throw err(400,'أدخل اسم مهمة صالحًا');
+    if(field==='notes'&&value.length>1000)throw err(400,'الملاحظات طويلة جدًا');
+    if(field==='status'&&!['todo','progress','done','blocked'].includes(value))throw err(400,'الحالة غير صالحة');
+    if(field==='due'&&value){
+     const date=new Date(value);
+     if(!/^\d{4}-\d{2}-\d{2}$/.test(value)||!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==value)throw err(400,'تاريخ الاستحقاق غير صالح');
+    }
+    task[field]=field==='title'?value.trim():value;
+    return task;
+   });
+   return json(res,200,{task});
+  }
   const accepted=currentDb.acceptances[s.email];
   if(route==='session'&&req.method==='GET')return json(res,200,{
    email:s.email,role,admin,needsNda:!isAdmin(role)&&accepted?.version!==VERSION,
