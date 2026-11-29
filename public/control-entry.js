@@ -296,18 +296,49 @@ window.setupWorkspace = (layout, page, api, allowed) => {
   const board = document.createElement('main');
   board.id = 'workspace';
   board.hidden = true;
-  board.innerHTML = '<h1>مساحة</h1><div class="workspace-toolbar"><h2>المهام <small id="workspace-count"></small></h2><button type="button" id="workspace-delete" hidden>حذف المحدد</button></div><p role="status" id="workspace-status"></p><div class="workspace-table"><table aria-label="المهام"><thead><tr><th scope="col"><input type="checkbox" aria-label="تحديد الكل" id="workspace-select-all"></th><th scope="col">المهمة</th><th scope="col">الحالة</th><th scope="col">تاريخ الاستحقاق</th><th scope="col">الملاحظات</th></tr></thead><tbody></tbody></table></div><form class="workspace-add"><input name="title" required maxlength="180" aria-label="اسم المهمة الجديدة" placeholder="اسم المهمة الجديدة"><button type="submit">+ إضافة مهمة</button></form>';
+  board.innerHTML = `
+    <div class="workspace-toolbar">
+      <h1>مساحة</h1>
+      <button type="button" id="workspace-add" class="primary" disabled>+ إضافة مهمة</button>
+      <button type="button" id="workspace-delete" hidden>حذف المحدد</button>
+    </div>
+    <p role="status" id="workspace-status"></p>
+    <div class="workspace-table" tabindex="0" role="region" aria-label="جدول المهام">
+      <table aria-label="المهام">
+        <thead><tr>
+          <th scope="col"><input type="checkbox" aria-label="تحديد الكل" id="workspace-select-all"></th>
+          <th scope="col">المهمة</th><th scope="col">المسؤول</th>
+          <th scope="col">الحالة</th><th scope="col">تاريخ الاستحقاق</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <dialog class="workspace-sheet" aria-labelledby="workspace-sheet-title">
+      <form>
+        <header><h2 id="workspace-sheet-title"></h2><button type="button" aria-label="إغلاق">×</button></header>
+        <label>العنوان<input name="title" maxlength="180" required autofocus></label>
+        <label>الوصف<textarea name="description" maxlength="1000" rows="4"></textarea></label>
+        <p role="alert" class="workspace-sheet-error"></p>
+        <button type="submit" class="primary">حفظ</button>
+      </form>
+    </dialog>`;
   layout.append(board);
   const find = selector => board.querySelector(selector);
   const rows = find('tbody');
   const status = find('#workspace-status');
   const selectAll = find('#workspace-select-all');
+  const add = find('#workspace-add');
   const remove = find('#workspace-delete');
-  const form = find('.workspace-add');
-  const statuses = {todo: 'لم تبدأ', progress: 'قيد التنفيذ', done: 'مكتملة', blocked: 'متعطلة'};
+  const sheet = find('dialog');
+  const form = sheet.querySelector('form');
+  const submit = form.querySelector('[type=submit]');
+  const sheetError = find('.workspace-sheet-error');
+  const statuses = {todo: 'Not started', progress: 'In progress', done: 'Done', blocked: 'Hold'};
   const selected = new Set();
   const pending = new Set();
+  let people = new Map();
   let tasks = null;
+  let editing = null;
   let busy = false;
   let showing = false;
   const currentLink = layout.querySelector('[aria-current="page"]');
@@ -317,14 +348,50 @@ window.setupWorkspace = (layout, page, api, allowed) => {
   function selection() {
     selectAll.checked = Boolean(tasks?.length && selected.size === tasks.length);
     selectAll.indeterminate = selected.size > 0 && !selectAll.checked;
+    selectAll.disabled = !tasks?.length;
     remove.hidden = selected.size === 0;
+  }
+
+  function openSheet(task) {
+    if (busy || pending.size) return;
+    editing = task;
+    find('#workspace-sheet-title').textContent = task ? 'تفاصيل المهمة' : 'إضافة مهمة';
+    form.elements.title.value = task?.title ?? '';
+    form.elements.description.value = task?.description ?? task?.notes ?? '';
+    sheetError.textContent = '';
+    sheet.showModal();
+  }
+
+  function bindEdit(control, task, field, update = () => {}) {
+    control.value = task[field] ?? '';
+    control.onchange = async () => {
+      if (busy) {
+        control.value = task[field] ?? '';
+        return;
+      }
+      pending.add(control);
+      control.disabled = true;
+      report('جارٍ الحفظ…');
+      try {
+        const {task: saved} = await api('workspace', {action: 'edit', id: task.id, field, value: control.value});
+        task[field] = saved[field];
+        update();
+        report('تم الحفظ');
+      } catch (error) {
+        report(error.message);
+      } finally {
+        control.value = task[field] ?? '';
+        pending.delete(control);
+        control.disabled = false;
+      }
+    };
   }
 
   function render() {
     rows.replaceChildren();
-    find('#workspace-count').textContent = tasks ? String(tasks.length) : '';
     for (const task of tasks ?? []) {
       const row = rows.insertRow();
+      row.dataset.state = task.status;
       const checkbox = document.createElement('input');
       checkbox.type = 'checkbox';
       checkbox.setAttribute('aria-label', 'تحديد ' + task.title);
@@ -335,38 +402,54 @@ window.setupWorkspace = (layout, page, api, allowed) => {
         selection();
       };
       row.insertCell().append(checkbox);
-      for (const [field, label] of [['title', 'المهمة'], ['status', 'الحالة'], ['due', 'تاريخ الاستحقاق'], ['notes', 'الملاحظات']]) {
-        const control = document.createElement(field === 'status' ? 'select' : 'input');
-        control.setAttribute('aria-label', label + ' — ' + task.title);
-        if (field === 'status') {
-          for (const [value, name] of Object.entries(statuses)) control.add(new Option(name, value));
-          control.dataset.state = task.status;
-        } else {
-          control.type = field === 'due' ? 'date' : 'text';
-          control.dir = field === 'due' ? 'ltr' : 'auto';
-          if (field !== 'due') control.maxLength = field === 'title' ? 180 : 1000;
-        }
-        control.value = task[field];
-        control.onchange = async () => {
-          const value = control.value;
-          pending.add(control);
-          control.disabled = true;
-          report('جارٍ الحفظ…');
-          try {
-            const {task: saved} = await api('workspace', {action: 'edit', id: task.id, field, value});
-            task[field] = saved[field];
-            if (field === 'status') control.dataset.state = saved.status;
-            report('تم الحفظ');
-          } catch (error) {
-            report(error.message);
-          } finally {
-            control.value = task[field];
-            pending.delete(control);
-            control.disabled = false;
-          }
-        };
-        row.insertCell().append(control);
-      }
+
+      const title = document.createElement('button');
+      title.type = 'button';
+      title.className = 'workspace-task-title';
+      const arrow = document.createElement('span');
+      arrow.setAttribute('aria-hidden', 'true');
+      arrow.textContent = '‹';
+      const name = document.createElement('bdi');
+      name.textContent = task.title;
+      title.append(arrow, name);
+      title.onclick = () => openSheet(task);
+      row.insertCell().append(title);
+
+      const assignee = document.createElement('div');
+      assignee.className = 'workspace-assignee';
+      const avatar = document.createElement('img');
+      avatar.alt = '';
+      avatar.width = avatar.height = 26;
+      const picker = document.createElement('select');
+      picker.setAttribute('aria-label', 'المسؤول عن ' + task.title);
+      picker.add(new Option('غير معيّن', ''));
+      for (const person of people.values()) picker.add(new Option(person.name, person.id));
+      if (task.assignee && !people.has(task.assignee)) picker.add(new Option('حساب غير متاح', task.assignee));
+      const updateAvatar = () => {
+        const id = people.get(task.assignee)?.avatarId;
+        avatar.hidden = !/^remoji-(0[1-9]|10)$/.test(id ?? '');
+        if (!avatar.hidden) avatar.src = '/assets/avatars/' + id + '-still.svg?v=repay-shapes-20261120';
+      };
+      bindEdit(picker, task, 'assignee', updateAvatar);
+      updateAvatar();
+      assignee.append(avatar, picker);
+      row.insertCell().append(assignee);
+
+      const state = document.createElement('select');
+      state.dir = 'ltr';
+      state.setAttribute('aria-label', 'حالة ' + task.title);
+      for (const [value, label] of Object.entries(statuses)) state.add(new Option(label, value));
+      bindEdit(state, task, 'status', () => { row.dataset.state = task.status; });
+      const stateCell = row.insertCell();
+      stateCell.className = 'workspace-state';
+      stateCell.append(state);
+
+      const due = document.createElement('input');
+      due.type = 'date';
+      due.dir = 'ltr';
+      due.setAttribute('aria-label', 'تاريخ استحقاق ' + task.title);
+      bindEdit(due, task, 'due');
+      row.insertCell().append(due);
     }
     selection();
   }
@@ -374,15 +457,16 @@ window.setupWorkspace = (layout, page, api, allowed) => {
   async function loadTasks() {
     if (tasks || busy) return;
     busy = true;
-    form.hidden = true;
     report('جارٍ تحميل المهام…');
     try {
-      ({tasks} = await api('workspace'));
+      const data = await api('workspace');
+      tasks = data.tasks;
+      people = new Map((data.people ?? []).map(person => [person.id, person]));
       render();
-      form.hidden = false;
+      add.disabled = false;
       report('');
     } catch (error) {
-      report(error.message === 'Not found' ? 'مساحة المهام تحتاج تحديث خدمة تاروت.' : error.message);
+      report(error.message);
     } finally {
       busy = false;
     }
@@ -390,28 +474,43 @@ window.setupWorkspace = (layout, page, api, allowed) => {
 
   selectAll.onchange = () => {
     selected.clear();
-    if (selectAll.checked) for (const task of tasks ?? []) selected.add(task.id);
-    render();
+    for (const [index, task] of (tasks ?? []).entries()) {
+      if (selectAll.checked) selected.add(task.id);
+      rows.rows[index].cells[0].firstElementChild.checked = selectAll.checked;
+    }
+    selection();
   };
 
+  add.onclick = () => openSheet(null);
+  form.querySelector('[type=button]').onclick = () => { if (!busy) sheet.close(); };
+  sheet.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
   form.onsubmit = async event => {
     event.preventDefault();
     if (busy || pending.size) return;
     const title = form.elements.title.value.trim();
-    if (!title) return;
+    if (!title) {
+      sheetError.textContent = 'أدخل عنوان المهمة';
+      return;
+    }
     busy = true;
-    const button = form.querySelector('button');
-    button.disabled = true;
+    submit.disabled = true;
+    sheetError.textContent = '';
     try {
-      const {task} = await api('workspace', {action: 'add', title});
-      tasks.push(task);
-      form.reset();
+      const {task} = await api('workspace', {
+        action: editing ? 'details' : 'add',
+        id: editing?.id,
+        title,
+        description: form.elements.description.value,
+      });
+      if (editing) Object.assign(editing, task);
+      else tasks.push(task);
+      sheet.close();
       render();
-      report('تمت إضافة المهمة');
+      report('تم الحفظ');
     } catch (error) {
-      report(error.message);
+      sheetError.textContent = error.message;
     } finally {
-      button.disabled = false;
+      submit.disabled = false;
       busy = false;
     }
   };

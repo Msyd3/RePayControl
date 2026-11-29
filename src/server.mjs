@@ -17,7 +17,6 @@ const publicDir=fileURLToPath(new URL('../public/',import.meta.url));
 function equal(a,b){const hash=x=>createHmac('sha256','repay-control-constant-compare').update(String(x||'')).digest();return timingSafeEqual(hash(a),hash(b));}
 function csv(rows){return '\ufeff'+rows.map(row=>row.map(v=>{let s=String(v??'');if(/^[=+@\-\t\r]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';}).join(',')).join('\r\n');}
 export function createApp({env=process.env,store,fetcher=fetch,journal=null}={}){
-  const dataRoom=createDataRoom(env,fetcher);
   const readGoogle=googleAnalytics(env,fetcher);
   function backedReport(kind,readSource,accept){
     let saved;
@@ -50,6 +49,16 @@ export function createApp({env=process.env,store,fetcher=fetch,journal=null}={})
   }
   const readUsers=backedReport('users',()=>pocSnapshot(env,fetcher),
     (incoming,saved)=>Array.isArray(incoming.users)&&(!saved||incoming.users.length>=saved.users.length));
+  const dataRoom=createDataRoom(env,fetcher,undefined,undefined,async()=>{
+    const snapshot=await readUsers();
+    if(snapshot.state!=='connected')return [];
+    return snapshot.users.filter(user=>Number.isSafeInteger(user.waitlistNumber)&&user.waitlistNumber>0)
+      .map(user=>({
+        id:String(user.waitlistNumber),
+        name:user.name,
+        avatarId:store.avatar(user.waitlistNumber)??user.avatarId,
+      }));
+  });
   const readMeasurement=backedReport('measurement',readGoogle,()=>true);
   const retention=journal||env.RETENTION_DAYS==='0'?0:Math.max(1,Math.min(365,Number(env.RETENTION_DAYS)||90));
   if(!store){mkdirSync(env.DATA_DIR||'data',{recursive:true});store=new Store(path.join(env.DATA_DIR||'data','control.sqlite'),env.SESSION_SECRET||'',retention);}
