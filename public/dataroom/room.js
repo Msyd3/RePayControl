@@ -498,24 +498,36 @@ window.mountControlDataRoom = async (root, embedded = false) => {
       uploadFiles(Array.from(event.dataTransfer.files));
   });
 
-  if (!token) { location.replace('/'); return; }
-  try {
-    session = await api('session');
-    if (!embedded && session.role !== 'dataroom') {
-      location.replace('/' + location.search + (location.hash === '#workspace' ? '#workspace' : '#dataroom'));
-      return;
+  async function initialize() {
+    if (!token) { location.replace('/'); return; }
+    const errorNotice = $('room-error');
+    errorNotice.hidden = true;
+    try {
+      session = await api('session');
+      if (!embedded && session.role !== 'dataroom') {
+        location.replace('/' + location.search + (location.hash === '#workspace' ? '#workspace' : '#dataroom'));
+        return;
+      }
+      if (session.needsNda) {
+        $('nda-email').value = session.email;
+        nda.hidden = false;
+        $('nda-name').focus();
+      } else {
+        await openRoom();
+      }
+    } catch (error) {
+      const message = document.createElement('span');
+      message.textContent = error.message + ' ';
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'primary';
+      retry.textContent = 'إعادة المحاولة';
+      retry.onclick = () => { void initialize(); };
+      errorNotice.replaceChildren(message, retry);
+      errorNotice.hidden = false;
     }
-    if (session.needsNda) {
-      $('nda-email').value = session.email;
-      nda.hidden = false;
-      $('nda-name').focus();
-    } else {
-      await openRoom();
-    }
-  } catch (error) {
-    $('room-error').hidden = false;
-    $('room-error').textContent = error.message;
   }
+  await initialize();
   return {activate: () => { if (db) show(folderFromUrl()); }};
 };
 
