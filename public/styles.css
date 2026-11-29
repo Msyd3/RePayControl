@@ -163,3 +163,24 @@
 .control-confirm-dialog form{display:flex;gap:8px}
 
 html:has(.control-layout:not([hidden])){background:#fff}
+
+
+#workspace h1{margin:0 0 24px}
+.workspace-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.workspace-toolbar h2{margin:0;font-size:20px}
+.workspace-toolbar small,#workspace-status{font-size:14px;color:var(--muted)}
+#workspace-status:empty{display:none}
+.workspace-table{overflow-x:auto;border:1px solid var(--border);border-radius:10px;background:white}
+.workspace-table table{width:100%;min-width:620px;border-collapse:collapse;table-layout:fixed}
+.workspace-table th,.workspace-table td{padding:6px 8px;border-block-end:1px solid var(--border);text-align:start}
+.workspace-table th{background:#f5f6f7;font-size:14px}
+.workspace-table tr:last-child td{border-block-end:0}
+.workspace-table th:first-child{width:44px}
+.workspace-table th:nth-child(3),.workspace-table th:nth-child(4){width:140px}
+.workspace-table :is(input:not([type=checkbox]),select),.workspace-add input{width:100%;min-width:0;border:0;border-radius:6px;padding:7px 8px;background:#f5f6f7;color:inherit}
+.workspace-table select[data-state=done]{background:#def3e5;color:#235d3b}
+.workspace-table select[data-state=blocked]{background:#fbe5e8;color:#8d2638}
+.workspace-table select[data-state=progress]{background:#fff0ce;color:#735010}
+.workspace-add{display:flex;gap:8px;margin-top:10px}
+.workspace-add input{max-width:320px;background:white;border:1px solid var(--border)}
+.workspace-add button,#workspace-delete{white-space:nowrap;border:1px solid var(--border);border-radius:8px;padding:6px 12px;background:white}
