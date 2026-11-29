@@ -299,16 +299,14 @@ window.setupWorkspace = (layout, page, api, allowed) => {
   board.innerHTML = `
     <div class="workspace-toolbar">
       <h1>مساحة</h1>
-      <button type="button" id="workspace-add" class="primary" disabled>+ إضافة مهمة</button>
-      <button type="button" id="workspace-delete" hidden>حذف المحدد</button>
+      <button type="button" id="workspace-add" disabled>+ إضافة مهمة</button>
     </div>
     <p role="status" id="workspace-status"></p>
     <div class="workspace-table" tabindex="0" role="region" aria-label="جدول المهام">
       <table aria-label="المهام">
         <thead><tr>
-          <th scope="col"><input type="checkbox" aria-label="تحديد الكل" id="workspace-select-all"></th>
           <th scope="col">المهمة</th><th scope="col">المسؤول</th>
-          <th scope="col">الحالة</th><th scope="col">تاريخ الاستحقاق</th>
+          <th scope="col">الحالة</th><th scope="col">تاريخ الاستحقاق</th><th scope="col">ملاحظة</th>
         </tr></thead>
         <tbody></tbody>
       </table>
@@ -319,14 +317,16 @@ window.setupWorkspace = (layout, page, api, allowed) => {
         <label>العنوان<input name="title" maxlength="180" required autofocus></label>
         <label>الوصف<textarea name="description" maxlength="1000" rows="4"></textarea></label>
         <p role="alert" class="workspace-sheet-error"></p>
-        <button type="submit" class="primary">حفظ</button>
+        <div class="workspace-sheet-actions">
+          <button type="submit" class="primary">حفظ</button>
+          <button type="button" id="workspace-delete" hidden>حذف</button>
+        </div>
       </form>
     </dialog>`;
   layout.append(board);
   const find = selector => board.querySelector(selector);
   const rows = find('tbody');
   const status = find('#workspace-status');
-  const selectAll = find('#workspace-select-all');
   const add = find('#workspace-add');
   const remove = find('#workspace-delete');
   const sheet = find('dialog');
@@ -334,7 +334,6 @@ window.setupWorkspace = (layout, page, api, allowed) => {
   const submit = form.querySelector('[type=submit]');
   const sheetError = find('.workspace-sheet-error');
   const statuses = {todo: 'Not started', progress: 'In progress', done: 'Done', blocked: 'Hold'};
-  const selected = new Set();
   const pending = new Set();
   let people = new Map();
   let tasks = null;
@@ -345,16 +344,10 @@ window.setupWorkspace = (layout, page, api, allowed) => {
   const pageTitle = document.title;
   const report = message => { status.textContent = message; };
 
-  function selection() {
-    selectAll.checked = Boolean(tasks?.length && selected.size === tasks.length);
-    selectAll.indeterminate = selected.size > 0 && !selectAll.checked;
-    selectAll.disabled = !tasks?.length;
-    remove.hidden = selected.size === 0;
-  }
-
   function openSheet(task) {
     if (busy || pending.size) return;
     editing = task;
+    remove.hidden = !task;
     find('#workspace-sheet-title').textContent = task ? 'تفاصيل المهمة' : 'إضافة مهمة';
     form.elements.title.value = task?.title ?? '';
     form.elements.description.value = task?.description ?? task?.notes ?? '';
@@ -392,26 +385,12 @@ window.setupWorkspace = (layout, page, api, allowed) => {
     for (const task of tasks ?? []) {
       const row = rows.insertRow();
       row.dataset.state = task.status;
-      const checkbox = document.createElement('input');
-      checkbox.type = 'checkbox';
-      checkbox.setAttribute('aria-label', 'تحديد ' + task.title);
-      checkbox.checked = selected.has(task.id);
-      checkbox.onchange = () => {
-        if (checkbox.checked) selected.add(task.id);
-        else selected.delete(task.id);
-        selection();
-      };
-      row.insertCell().append(checkbox);
-
       const title = document.createElement('button');
       title.type = 'button';
       title.className = 'workspace-task-title';
-      const arrow = document.createElement('span');
-      arrow.setAttribute('aria-hidden', 'true');
-      arrow.textContent = '‹';
       const name = document.createElement('bdi');
       name.textContent = task.title;
-      title.append(arrow, name);
+      title.append(name);
       title.onclick = () => openSheet(task);
       row.insertCell().append(title);
 
@@ -450,8 +429,15 @@ window.setupWorkspace = (layout, page, api, allowed) => {
       due.setAttribute('aria-label', 'تاريخ استحقاق ' + task.title);
       bindEdit(due, task, 'due');
       row.insertCell().append(due);
+
+      const note = document.createElement('input');
+      note.type = 'text';
+      note.dir = 'auto';
+      note.maxLength = 1000;
+      note.setAttribute('aria-label', 'ملاحظة — ' + task.title);
+      bindEdit(note, task, 'notes');
+      row.insertCell().append(note);
     }
-    selection();
   }
 
   async function loadTasks() {
@@ -471,15 +457,6 @@ window.setupWorkspace = (layout, page, api, allowed) => {
       busy = false;
     }
   }
-
-  selectAll.onchange = () => {
-    selected.clear();
-    for (const [index, task] of (tasks ?? []).entries()) {
-      if (selectAll.checked) selected.add(task.id);
-      rows.rows[index].cells[0].firstElementChild.checked = selectAll.checked;
-    }
-    selection();
-  };
 
   add.onclick = () => openSheet(null);
   form.querySelector('[type=button]').onclick = () => { if (!busy) sheet.close(); };
@@ -516,19 +493,23 @@ window.setupWorkspace = (layout, page, api, allowed) => {
   };
 
   remove.onclick = async () => {
-    if (busy || pending.size || !selected.size) return;
-    const ids = [...selected];
+    if (busy || !editing) return;
+    const id = editing.id;
     busy = true;
+    submit.disabled = remove.disabled = true;
+    sheetError.textContent = '';
     try {
-      if (!await window.confirmControlAction('حذف المهام المحددة؟')) return;
-      await api('workspace', {action: 'delete', ids});
-      tasks = tasks.filter(task => !ids.includes(task.id));
-      selected.clear();
+      if (!await window.confirmControlAction('حذف هذه المهمة؟')) return;
+      await api('workspace', {action: 'delete', ids: [id]});
+      tasks = tasks.filter(task => task.id !== id);
+      sheet.close();
       render();
+      add.focus();
       report('تم الحذف');
     } catch (error) {
-      report(error.message);
+      sheetError.textContent = error.message;
     } finally {
+      submit.disabled = remove.disabled = false;
       busy = false;
     }
   };
