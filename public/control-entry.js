@@ -419,6 +419,18 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false) => {
     };
   }
 
+  function sortTaskRows() {
+    const sorted = Array.from(rows.rows).sort((first, second) => {
+      const firstDone = first.dataset.state === 'done';
+      const secondDone = second.dataset.state === 'done';
+      if (firstDone !== secondDone) return Number(firstDone) - Number(secondDone);
+      return first.dataset.sortDate.localeCompare(second.dataset.sortDate);
+    });
+    sorted.forEach((row, index) => {
+      if (row !== rows.rows[index]) rows.insertBefore(row, rows.rows[index]);
+    });
+  }
+
   function render() {
     updateSummary();
     rows.replaceChildren();
@@ -542,12 +554,17 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false) => {
       row.insertCell().append(completion);
       const updateDates = () => {
         row.dataset.state = task.status;
+        row.dataset.sortDate = task.status === 'done' ? task.completedAt || '' : task.due || '9999-12-31';
         const comparison = task.completedAt || (task.status !== 'done' ? dateKey(new Date()) : '');
         overdue.hidden = !(task.due && comparison && task.due < comparison);
       };
-      bindEdit(state, task, 'status', updateDates);
-      bindEdit(due, task, 'due', updateDates);
-      bindEdit(completion, task, 'completedAt', updateDates);
+      const updateOrder = () => {
+        updateDates();
+        sortTaskRows();
+      };
+      bindEdit(state, task, 'status', updateOrder);
+      bindEdit(due, task, 'due', updateOrder);
+      bindEdit(completion, task, 'completedAt', updateOrder);
       updateDates();
 
       const note = document.createElement('textarea');
@@ -560,6 +577,7 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false) => {
       row.setAttribute('role', 'row');
       for (const cell of row.cells) cell.setAttribute('role', 'cell');
     }
+    sortTaskRows();
   }
 
   const canRefresh = () => !busy && !pending.size && !sheet.open &&
