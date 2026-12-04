@@ -1,5 +1,15 @@
 'use strict';
 
+function normalizeControlDigits(input) {
+  const value = input.value
+    .replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
+    .replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)));
+  if (value === input.value) return;
+  const {selectionStart, selectionEnd, selectionDirection} = input;
+  input.value = value;
+  if (selectionStart !== null && selectionEnd !== null) input.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
+}
+
 function setupControlLogin() {
   const form = document.querySelector('#login-form');
   const email = document.querySelector('#login-email');
@@ -12,11 +22,7 @@ function setupControlLogin() {
     history.replaceState(null, '', location.pathname + location.search);
   }
 
-  password.addEventListener('input', () => {
-    password.value = password.value
-      .replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
-      .replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)));
-  });
+  password.addEventListener('input', () => normalizeControlDigits(password));
 
   email.addEventListener('input', () => {
     passwordField.hidden = true;
@@ -88,6 +94,10 @@ window.setupControlInvitations = api => {
   let inviteRequest = 0;
   let inviteSnapshot;
   const dialog = $('room-invites');
+  dialog.addEventListener('input', event => {
+    const field = event.target;
+    if (field instanceof HTMLInputElement && field.type === 'tel') normalizeControlDigits(field);
+  });
   dialog.addEventListener('close', () => {
     clearTimeout(expiryTimer);
     clearInterval(invitePoll);
