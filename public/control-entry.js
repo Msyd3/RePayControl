@@ -69,8 +69,11 @@ window.setupControlInvitations = api => {
 <label>البريد الإلكتروني <input name="email" type="email" dir="ltr" required></label>
 <label>الصلاحية <select name="role"><option value="dataroom">البيانات</option><option value="viewer">متصفح</option><option value="team">فريق</option><option value="admin">مدير</option></select></label>
 <label id="invite-duration-field">مدة الوصول <select name="days"><option value="7">7 أيام</option><option value="14">14 يومًا</option><option value="30">30 يومًا</option></select></label>
+<label id="invite-phone-field" hidden>جوال الفريق للربط (اختياري)<input type="tel" name="phone" maxlength="32" dir="ltr" disabled></label>
 <button class="invite-submit">إضافة دعوة</button>
 </form>
+<details id="owner-avatar-settings" hidden><summary>ميموجي المالك</summary>
+<form id="owner-avatar-form"><label>رقم الجوال<input type="tel" name="phone" maxlength="32" dir="ltr" required></label><button type="submit">ربط الرقم</button><button type="button" data-unlink-owner hidden>إلغاء الربط</button></form></details>
 <p id="invite-status" role="status"></p><ul id="invite-list"></ul>
 </dialog>`;
   document.body.append(template.content);
@@ -87,7 +90,9 @@ window.setupControlInvitations = api => {
     const dialog = $('room-invites');
     if (!dialog.open) dialog.showModal();
     try {
-      const {invites} = await api('invites');
+      const {invites, ownerPhoneLinked} = await api('invites');
+      $('owner-avatar-settings').hidden = ownerPhoneLinked === undefined;
+      $('owner-avatar-form').querySelector('[data-unlink-owner]').hidden = !ownerPhoneLinked;
       clearTimeout(expiryTimer);
       let nextExpiry = Infinity;
       const now = Date.now();
@@ -160,23 +165,38 @@ window.setupControlInvitations = api => {
         const save = document.createElement('button');
         save.type = 'button';
         save.textContent = 'حفظ';
+        const phone = document.createElement('input');
+        phone.type = 'tel';
+        phone.dir = 'ltr';
+        phone.maxLength = 32;
+        phone.placeholder = invite.phoneLinked ? 'تغيير الرقم المرتبط' : 'جوال الفريق للربط';
+        phone.setAttribute('aria-label', 'جوال الفريق للربط');
+        const unlink = document.createElement('button');
+        unlink.type = 'button';
+        unlink.textContent = 'إلغاء ربط الجوال';
         const updateSave = () => {
-          duration.hidden = select.value === 'team';
+          const team = select.value === 'team';
+          duration.hidden = team;
+          phone.hidden = !team;
+          unlink.hidden = !team || !invite.phoneLinked;
           const durationRequired = invite.role === 'team' && select.value !== 'team';
-          save.disabled = durationRequired ? !duration.value : select.value === invite.role && (duration.hidden || !duration.value);
+          save.disabled = durationRequired ? !duration.value : select.value === invite.role && !(team ? phone.value.trim() : duration.value);
         };
         updateSave();
         select.onchange = duration.onchange = updateSave;
-        save.onclick = async () => {
+        phone.oninput = updateSave;
+        const saveInvite = async phoneValue => {
           save.disabled = true;
-          select.disabled = duration.disabled = true;
+          select.disabled = duration.disabled = phone.disabled = unlink.disabled = true;
           try {
-            await api('edit-invite', {email: invite.email, role: select.value, days: duration.hidden ? undefined : duration.value || undefined});
+            await api('edit-invite', {email: invite.email, role: select.value, days: duration.hidden ? undefined : duration.value || undefined, phone:phoneValue});
             $('invite-status').textContent = 'تم تحديث الدعوة';
             await openInvites();
           } catch (error) { $('invite-status').textContent = error.message; }
-          finally { select.disabled = duration.disabled = false; updateSave(); }
+          finally { select.disabled = duration.disabled = phone.disabled = unlink.disabled = false; updateSave(); }
         };
+        save.onclick = () => saveInvite(phone.hidden ? undefined : phone.value.trim() || undefined);
+        unlink.onclick = () => saveInvite('');
         const revoke = document.createElement('button');
         revoke.type = 'button';
         revoke.textContent = 'حذف';
@@ -220,7 +240,7 @@ window.setupControlInvitations = api => {
           };
           choices.append(copy);
         }
-        actions.append(select, duration, save);
+        actions.append(select, duration, phone, save, unlink);
         row.append(actions);
         return row;
       });
@@ -239,10 +259,26 @@ window.setupControlInvitations = api => {
   }
 
   const creationForm = $('invite-form');
+  const ownerForm = $('owner-avatar-form');
+  const changeOwnerPhone = async phone => {
+    const controls = ownerForm.querySelectorAll('input,button');
+    controls.forEach(control => { control.disabled = true; });
+    try {
+      await api('owner-avatar', {phone});
+      ownerForm.reset();
+      $('invite-status').textContent = phone ? 'تم حفظ ربط الميموجي' : 'تم إلغاء ربط الميموجي';
+      await openInvites();
+    } catch (error) { $('invite-status').textContent = error.message; }
+    finally { controls.forEach(control => { control.disabled = false; }); }
+  };
+  ownerForm.onsubmit = event => { event.preventDefault(); void changeOwnerPhone(ownerForm.elements.phone.value.trim()); };
+  ownerForm.querySelector('[data-unlink-owner]').onclick = () => changeOwnerPhone('');
   const syncDurationField = () => {
     const permanent = creationForm.elements.role.value === 'team';
     $('invite-duration-field').hidden = permanent;
     creationForm.elements.days.disabled = permanent;
+    $('invite-phone-field').hidden = !permanent;
+    creationForm.elements.phone.disabled = !permanent;
   };
   creationForm.elements.role.addEventListener('change', syncDurationField);
   creationForm.onsubmit = async event => {
@@ -295,9 +331,13 @@ if (sidebarToggle) {
 }
 
 
-window.confirmControlAction = message => {
+window.confirmControlAction = (message, notice = false) => {
   const dialog = document.createElement('dialog');
   dialog.className = 'invites-dialog control-confirm-dialog';
+  if (notice) {
+    dialog.classList.add('control-confirm-notice');
+    dialog.setAttribute('role', 'alertdialog');
+  }
   dialog.setAttribute('aria-label', 'تأكيد الحذف');
   dialog.innerHTML = '<p></p><form method="dialog"><button value="cancel" autofocus>إلغاء</button><button value="delete">حذف</button></form>';
   dialog.querySelector('p').textContent = message;
@@ -388,7 +428,7 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
           <input type="file" name="attachment" hidden>
           <button type="button" data-attach aria-label="إرفاق ملف">+</button>
           <button type="button" data-remove-attachment hidden></button>
-          <button type="submit" aria-label="إرسال">↑</button>
+          <button type="submit" aria-label="إرسال"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4M5 11l7-7 7 7"/></svg></button>
         </div>
       </form>
     </dialog>`;
@@ -507,7 +547,9 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
         if (busy || pending.size) return;
         dateSheet.querySelector('h2').textContent = label;
         dateInput.value = fieldValue();
-        clearDate.disabled = !fieldValue();
+        const syncClearDate = () => { clearDate.disabled = !(fieldValue() || dateInput.value); };
+        dateInput.oninput = dateInput.onchange = syncClearDate;
+        syncClearDate();
         dateError.hidden = true;
         editDate = async value => {
           if (value === fieldValue()) { dateSheet.close(); return; }
@@ -559,6 +601,22 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
     });
   }
 
+  function assigneeChip(person) {
+    const chip = document.createElement('span');
+    chip.className = 'workspace-assignee-chip';
+    if (/^remoji-(0[1-9]|10)$/.test(person?.avatarId ?? '')) {
+      const image = document.createElement('img');
+      image.alt = '';
+      image.width = image.height = 22;
+      image.src = '/assets/avatars/' + person.avatarId + '-still.svg?v=repay-shapes-20261120';
+      chip.append(image);
+    }
+    const name = document.createElement('bdi');
+    name.textContent = person?.name ?? 'حساب غير متاح';
+    chip.append(name);
+    return chip;
+  }
+
   function render() {
     updateSummary();
     rows.replaceChildren();
@@ -596,22 +654,7 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
       assignee.append(trigger, choices);
       const assigned = () => task.assignees ?? (task.assignee ? [task.assignee] : []);
       const showAssignees = () => {
-        const chips = assigned().map(id => {
-          const person = people.get(id);
-          const chip = document.createElement('span');
-          chip.className = 'workspace-assignee-chip';
-          if (/^remoji-(0[1-9]|10)$/.test(person?.avatarId ?? '')) {
-            const image = document.createElement('img');
-            image.alt = '';
-            image.width = image.height = 22;
-            image.src = '/assets/avatars/' + person.avatarId + '-still.svg?v=repay-shapes-20261120';
-            chip.append(image);
-          }
-          const name = document.createElement('bdi');
-          name.textContent = person?.name ?? 'حساب غير متاح';
-          chip.append(name);
-          return chip;
-        });
+        const chips = assigned().map(id => assigneeChip(people.get(id)));
         trigger.replaceChildren(...(chips.length ? chips : ['تعيين مسؤول']));
       };
       assignee.addEventListener('toggle', () => {
@@ -626,7 +669,7 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
           box.type = 'checkbox';
           box.value = id;
           box.checked = ids.has(id);
-          label.append(box, people.get(id)?.name ?? 'حساب غير متاح');
+          label.append(box, assigneeChip(people.get(id)));
           return label;
         }));
       });
@@ -712,8 +755,8 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
   const messageInput = chatForm.elements.message;
   const attachmentInput = chatForm.elements.attachment;
   const removeAttachment = chatForm.querySelector('[data-remove-attachment]');
-  const chatDate = new Intl.DateTimeFormat('en-GB', {
-    numberingSystem:'latn', timeZone:'Asia/Riyadh', dateStyle:'short', timeStyle:'short',
+  const chatTime = new Intl.DateTimeFormat('en-GB', {
+    numberingSystem:'latn', timeZone:'Asia/Riyadh', hour:'2-digit', minute:'2-digit',
   });
   let conversation;
   let chatTimer;
@@ -768,7 +811,8 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
         const atEnd = chatList.scrollHeight - chatList.scrollTop - chatList.clientHeight < 40;
         const oldScroll = chatList.scrollTop;
         chatSnapshot = nextSnapshot;
-        chatList.replaceChildren(...messages.map(message => {
+        let previousDay;
+        chatList.replaceChildren(...messages.flatMap(message => {
           const item = document.createElement('li');
           item.dataset.mine = String(Boolean(message.mine));
           const bubble = document.createElement('div');
@@ -789,7 +833,7 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
             removeMessage.textContent = 'حذف الرسالة';
             removeMessage.onclick = async () => {
               menu.open = false;
-              if (!await window.confirmControlAction('حذف هذه الرسالة من المحادثة؟') || conversation !== task) return;
+              if (!await window.confirmControlAction('حذف هذه الرسالة؟', true) || conversation !== task) return;
               try {
                 await api(chatRoute(task), {action:'delete', id:message.id});
                 void refreshChat();
@@ -802,7 +846,7 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
             const stamp = document.createElement('time');
             stamp.dateTime = message.at;
             stamp.dir = 'ltr';
-            stamp.textContent = chatDate.format(new Date(message.at));
+            stamp.textContent = chatTime.format(new Date(message.at));
             item.append(stamp);
           }
           if (message.text) {
@@ -819,7 +863,18 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
             file.onclick = () => downloadChatFile(task, message.file, file);
             bubble.append(file);
           }
-          return item;
+          if (!message.at) return [item];
+          const day = dateKey(new Date(message.at));
+          if (day === previousDay) return [item];
+          previousDay = day;
+          const divider = document.createElement('li');
+          divider.className = 'workspace-chat-day';
+          const date = document.createElement('time');
+          date.dateTime = day;
+          date.dir = 'ltr';
+          date.textContent = day.split('-').reverse().join('/');
+          divider.append(date);
+          return [divider,item];
         }));
         chatStatus.textContent = messages.length ? '' : 'ما فيه رسائل للحين';
         chatList.scrollTop = atEnd ? chatList.scrollHeight : oldScroll;

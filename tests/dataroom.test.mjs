@@ -2,9 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Readable} from 'node:stream';
 import {createDataRoom} from '../src/dataroom.mjs';
+import {createHmac} from 'node:crypto';
 for (const storageMode of ['shared', 'dedicated', 'attached']) test(storageMode + ': password-protected admin bypasses NDA, investor accepts once, private PDF is isolated',async()=>{
  const objects=new Map();
  const env={DATAROOM_BUCKET_ID:'private-room-bucket',TAROUT_BUCKET_ID:'control-bucket',DATAROOM_ACCESS_KEY:'test',DATAROOM_SECRET_KEY:'test',DATAROOM_ENCRYPTION_KEY:'x'.repeat(40),DATAROOM_ADMIN_PASSWORD:'5555',DATAROOM_STORAGE_MODE:storageMode==='attached'?'shared':storageMode,TAROUT_ACCESS_KEY:'control',TAROUT_SECRET_KEY:'secret'};
+ env.POC_ANALYTICS_PASSWORD='test-avatar-secret';
+ const lookupKey=createHmac('sha256',env.POC_ANALYTICS_PASSWORD).update('repay-avatar-phone:966512345678').digest('hex');
+ let linkedAvatar='remoji-09';
+ const lookupAvatars=async keys=>keys.has(lookupKey)?new Map([[lookupKey,linkedAvatar]]):new Map();
  if(storageMode==='attached'){
   delete env.TAROUT_ACCESS_KEY;
   delete env.TAROUT_SECRET_KEY;
@@ -22,7 +27,7 @@ for (const storageMode of ['shared', 'dedicated', 'attached']) test(storageMode 
   conversions++;
   return Buffer.from('%PDF-converted');
  };
- let handle=createDataRoom(env,fetcher,pdfPreview,convertOffice);
+ let handle=createDataRoom(env,fetcher,pdfPreview,convertOffice,lookupAvatars);
  async function call(route,data,token){const req=Readable.from(data===undefined?[]:[Buffer.from(JSON.stringify(data))]);req.method=data===undefined?'GET':'POST';req.headers={authorization:token?'Bearer '+token:''};req.socket={remoteAddress:'test'};let result;const res={writeHead(status,headers){result={status,headers}},end(body){result.body=body;}};try{await handle(req,res,new URL('https://test/api/dataroom/'+route),(_,status,body)=>{result={status,body};},()=>true);}catch(e){result={status:e.status||500,body:e.message};}return result;}
  async function login(email,password){const r=await call('login',{email,password});assert.equal(r.status,200);return r.body;}
  assert.equal((await login('m@repay.sa')).requiresPassword,true);
@@ -72,7 +77,7 @@ for (const storageMode of ['shared', 'dedicated', 'attached']) test(storageMode 
  const bytes=Buffer.from('Investor presentation');
  const uploaded=await call('upload',{name:'Presentation.txt',parent:'root-2',data:bytes.toString('base64')},admin.token);
  assert.equal(uploaded.status,201);
- handle=createDataRoom(env,fetcher,pdfPreview,convertOffice);
+ handle=createDataRoom(env,fetcher,pdfPreview,convertOffice,lookupAvatars);
  const newAdmin=await login('m@repay.sa','٥٥٥٥');
  const restored=await call('list',undefined,newAdmin.token);
  assert.equal(restored.body.files.length,2);
@@ -132,6 +137,22 @@ for (const storageMode of ['shared', 'dedicated', 'attached']) test(storageMode 
  assert.equal((await call(chatRoute,undefined,team.token)).status,404);
  assert.equal((await call('workspace',{action:'assignees',id:task.id,ids:['team@example.com']},newAdmin.token)).status,200);
  assert.equal((await call('workspace',undefined,team.token)).body.tasks[0].id,task.id);
+ const people=async token=>(await call('workspace',undefined,token)).body.people;
+ const fallback=(await people(team.token))[0].avatarId;
+ assert.match(fallback,/^remoji-(0[1-9]|10)$/);
+ assert.equal((await people(team.token))[0].avatarId,fallback);
+ assert.equal((await call('edit-invite',{email:'team@example.com',role:'team',phone:'123'},newAdmin.token)).status,400);
+ assert.equal((await call('edit-invite',{email:'team@example.com',role:'team',phone:'٠٥١٢٣٤٥٦٧٨'},newAdmin.token)).status,200);
+ assert.equal((await people(team.token))[0].avatarId,'remoji-09');
+ linkedAvatar='remoji-10';
+ assert.equal((await people(team.token))[0].avatarId,'remoji-10');
+ assert.equal((await inviteFor('team@example.com',newAdmin.token)).phoneLinked,true);
+ assert.doesNotMatch(JSON.stringify(await people(team.token)),/0512345678|phone/i);
+ assert.equal((await call('owner-avatar',{phone:'+966 51 234 5678'},team.token)).status,403);
+ assert.equal((await call('owner-avatar',{phone:'+966 51 234 5678'},newAdmin.token)).status,200);
+ assert.equal((await people(newAdmin.token)).find(person=>person.id==='m@repay.sa').avatarId,'remoji-10');
+ assert.equal((await call('edit-invite',{email:'team@example.com',role:'team',phone:''},newAdmin.token)).status,200);
+ assert.equal((await people(team.token))[0].avatarId,fallback);
  assert.equal((await call('workspace',{action:'edit',id:task.id,field:'due',value:'2026-12-04'},team.token)).status,403);
  for(const field of ['due','completedAt']){
   for(const value of ['2026-12-04','2026-12-05','']){
