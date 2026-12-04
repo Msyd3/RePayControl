@@ -15,8 +15,10 @@ function setupControlLogin() {
   const email = document.querySelector('#login-email');
   const password = document.querySelector('#password');
   const passwordField = document.querySelector('#login-password-field');
+  const passwordLabel = passwordField.querySelector('label');
   const invitation = new URLSearchParams(location.hash.slice(1));
-  const teamKey = invitation.get('team-key');
+  let teamKey = invitation.get('team-key');
+  let expectsTeamCode = false;
   if (teamKey) {
     email.value = invitation.get('email') ?? '';
     history.replaceState(null, '', location.pathname + location.search);
@@ -25,6 +27,8 @@ function setupControlLogin() {
   password.addEventListener('input', () => normalizeControlDigits(password));
 
   email.addEventListener('input', () => {
+    teamKey = null;
+    expectsTeamCode = false;
     passwordField.hidden = true;
     password.required = false;
     password.value = '';
@@ -36,16 +40,23 @@ function setupControlLogin() {
     const status = document.querySelector('#login-error');
     button.disabled = true;
     status.textContent = '';
+    const enteredEmail = email.value.trim();
     try {
       const origin = window.REPAY_DATAROOM_API_ORIGIN ?? window.REPAY_CONTROL_API_ORIGIN ?? '';
       const response = await fetch(origin + '/api/dataroom/login', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({email: email.value.trim(), password: passwordField.hidden ? undefined : password.value, teamKey}),
+        body: JSON.stringify({email:enteredEmail, teamKey,
+          password:!passwordField.hidden&&!expectsTeamCode ? password.value : undefined,
+          teamCode:!passwordField.hidden&&expectsTeamCode ? password.value : undefined}),
       });
       const session = await response.json();
+      if (email.value.trim() !== enteredEmail) return;
       if (!response.ok) throw Error(session.error || 'تعذر تسجيل الدخول');
-      if (session.requiresPassword) {
+      if (session.requiresPassword || session.requiresTeamCode) {
+        expectsTeamCode = Boolean(session.requiresTeamCode);
+        passwordLabel.textContent = expectsTeamCode ? 'رمز دخول الفريق' : 'كلمة المرور';
+        password.autocomplete = 'current-password';
         passwordField.hidden = false;
         password.required = true;
         password.focus();
@@ -57,6 +68,7 @@ function setupControlLogin() {
       else if (session.role === 'team') location.replace('/#workspace');
       else location.reload();
     } catch (error) {
+      teamKey = null;
       status.textContent = error.message;
     } finally {
       button.disabled = false;
@@ -266,7 +278,9 @@ window.setupControlInvitations = api => {
         const subject = encodeURIComponent('دعوة إلى ري باي');
         const teamLink = invite.teamKey ? new URL('/', location.origin) : null;
         if (teamLink) teamLink.hash = new URLSearchParams({'team-key': invite.teamKey, email: invite.email}).toString();
-        const message = teamLink ? 'افتح رابطك الخاص للدخول إلى مساحة فريق ري باي:\n' + teamLink.href : defaultMessage;
+        const message = invite.teamCode
+          ? 'للدخول إلى مساحة فريق ري باي، افتح الموقع واكتب بريدك الإلكتروني ثم رمز دخولك: ' + invite.teamCode + '\n\n' + new URL('/', location.origin).href
+          : teamLink ? 'افتح رابطك الخاص للدخول إلى مساحة فريق ري باي:\n' + teamLink.href : defaultMessage;
         send.href = 'mailto:' + recipient + '?subject=' + subject + '&body=' + encodeURIComponent(message);
         send.onclick = () => { menu.open = false; };
         choices.append(edit, revoke, send);
@@ -284,6 +298,19 @@ window.setupControlInvitations = api => {
             menu.open = false;
           };
           choices.append(copy);
+        }
+        if (invite.teamCode) {
+          const copyCode = document.createElement('button');
+          copyCode.type = 'button';
+          copyCode.textContent = 'نسخ رمز دخول الفريق';
+          copyCode.onclick = async () => {
+            menu.open = false;
+            try {
+              await navigator.clipboard.writeText(invite.teamCode);
+              $('invite-status').textContent = 'تم نسخ رمز الدخول لهذا العضو';
+            } catch { $('invite-status').textContent = 'تعذر النسخ. استخدم خيار إرسال الدعوة.'; }
+          };
+          choices.append(copyCode);
         }
         actions.append(select, duration, phone, save, unlink);
         row.append(actions);
