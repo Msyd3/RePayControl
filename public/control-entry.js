@@ -399,7 +399,6 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
         <header><h2 id="workspace-sheet-title"></h2><button type="button" aria-label="إغلاق">×</button></header>
         <label>العنوان<input name="title" maxlength="180" required autofocus></label>
         <label>الوصف<textarea name="description" maxlength="1000" rows="4"></textarea></label>
-        <button type="button" id="workspace-task-chat" hidden>محادثة المهمة</button>
         <p role="alert" class="workspace-sheet-error"></p>
         <div class="workspace-sheet-actions">
           <button type="submit" class="primary">حفظ</button>
@@ -410,7 +409,10 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
     <dialog class="workspace-sheet workspace-date-sheet" aria-labelledby="workspace-date-title">
       <form>
         <header><h2 id="workspace-date-title"></h2><button type="button" aria-label="إغلاق">×</button></header>
-        <input type="date" name="date" dir="ltr" aria-labelledby="workspace-date-title">
+        <div class="workspace-date-field">
+          <input type="date" name="date" dir="ltr" aria-labelledby="workspace-date-title">
+          <span aria-hidden="true">اختر التاريخ</span>
+        </div>
         <p class="workspace-sheet-error" role="alert" hidden></p>
         <div class="workspace-sheet-actions">
           <button type="submit" class="primary">حفظ</button><button type="button" data-clear-date>مسح التاريخ</button>
@@ -418,17 +420,19 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
       </form>
     </dialog>
     <dialog class="workspace-sheet workspace-chat" aria-labelledby="workspace-chat-title">
-      <header><h2 id="workspace-chat-title"></h2><button type="button" aria-label="إغلاق">×</button></header>
-      <p class="workspace-chat-description"></p>
-      <ol class="workspace-chat-messages" aria-label="رسائل المهمة"></ol>
+      <header>
+        <div><h2 id="workspace-chat-title"></h2><p class="workspace-chat-description"></p></div>
+        <button type="button" aria-label="إغلاق">×</button>
+      </header>
+      <ol class="workspace-chat-messages" aria-label="رسائل المهمة" tabindex="0"></ol>
       <p role="status" class="workspace-chat-status"></p>
       <form class="workspace-composer">
         <textarea name="message" maxlength="3000" rows="1" placeholder="اكتب رسالة" aria-label="الرسالة"></textarea>
         <div class="workspace-composer-actions">
           <input type="file" name="attachment" hidden>
-          <button type="button" data-attach aria-label="إرفاق ملف">+</button>
-          <button type="button" data-remove-attachment hidden></button>
           <button type="submit" aria-label="إرسال"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4M5 11l7-7 7 7"/></svg></button>
+          <button type="button" data-remove-attachment hidden></button>
+          <button type="button" data-attach aria-label="إرفاق ملف">+</button>
         </div>
       </form>
     </dialog>`;
@@ -442,13 +446,14 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
   const form = sheet.querySelector('form');
   const submit = form.querySelector('[type=submit]');
   const sheetError = find('.workspace-sheet-error');
-  const taskChat = find('#workspace-task-chat');
   const dateSheet = find('.workspace-date-sheet');
   const dateForm = dateSheet.querySelector('form');
   const dateInput = dateForm.elements.date;
   const clearDate = dateForm.querySelector('[data-clear-date]');
   const dateError = dateForm.querySelector('[role=alert]');
   add.hidden = teamOnly;
+  form.elements.title.readOnly = form.elements.description.readOnly = teamOnly;
+  submit.hidden = teamOnly;
   const statuses = {todo: 'Not started', progress: 'In progress', done: 'Done', blocked: 'Hold'};
   const dateInRiyadh = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -494,7 +499,7 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
   function openSheet(task) {
     if (busy || pending.size) return;
     editing = task;
-    remove.hidden = taskChat.hidden = !task;
+    remove.hidden = teamOnly || !task;
     find('#workspace-sheet-title').textContent = task ? 'تفاصيل المهمة' : 'إضافة مهمة';
     form.elements.title.value = task?.title ?? '';
     form.elements.description.value = task?.description ?? task?.notes ?? '';
@@ -537,7 +542,7 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
     control.dir = 'ltr';
     const paint = () => {
       const value = fieldValue();
-      control.textContent = value ? value.split('-').reverse().join('/') : '';
+      control.textContent = value ? value.split('-').reverse().join('/') : '—';
       control.dataset.empty = String(!value);
       control.setAttribute('aria-label', `${label} ${task.title}${value ? ' ' + control.textContent : ''}`);
     };
@@ -547,7 +552,10 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
         if (busy || pending.size) return;
         dateSheet.querySelector('h2').textContent = label;
         dateInput.value = fieldValue();
-        const syncClearDate = () => { clearDate.disabled = !(fieldValue() || dateInput.value); };
+        const syncClearDate = () => {
+          dateInput.dataset.empty = String(!dateInput.value);
+          clearDate.disabled = !(fieldValue() || dateInput.value);
+        };
         dateInput.oninput = dateInput.onchange = syncClearDate;
         syncClearDate();
         dateError.hidden = true;
@@ -629,7 +637,7 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
       const name = document.createElement('bdi');
       name.textContent = task.title;
       title.append(name);
-      title.onclick = () => teamOnly ? openChat(task) : openSheet(task);
+      title.onclick = () => openSheet(task);
       row.insertCell().append(title);
 
       const state = document.createElement('select');
@@ -914,16 +922,16 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
     chatTimer = setInterval(refreshChat, 5000);
   }
 
-  taskChat.onclick = () => {
-    if (busy || !editing) return;
-    sheet.close();
-    openChat(editing);
-  };
   chat.querySelector('header button').onclick = () => chat.close();
   chat.addEventListener('close', () => {
     clearInterval(chatTimer);
     conversation = null;
     void loadTasks();
+  });
+  messageInput.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    chatForm.requestSubmit(chatSubmit);
   });
   chatForm.onsubmit = async event => {
     event.preventDefault();
@@ -996,7 +1004,7 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
   sheet.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
   form.onsubmit = async event => {
     event.preventDefault();
-    if (busy || pending.size) return;
+    if (teamOnly || busy || pending.size) return;
     const title = form.elements.title.value.trim();
     if (!title) {
       sheetError.textContent = 'أدخل عنوان المهمة';
