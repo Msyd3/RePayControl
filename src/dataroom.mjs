@@ -7,7 +7,7 @@ import {promisify} from 'node:util';
 import {normalizeDigits} from './auth.mjs';
 import { taroutStorage } from './tarout-storage.mjs';
 import {createNdaPdf} from './nda-pdf.mjs';
-import {randomBytes,createCipheriv,createDecipheriv,createHash,timingSafeEqual} from 'node:crypto';
+import {randomBytes,createCipheriv,createDecipheriv,createHash,createHmac,timingSafeEqual} from 'node:crypto';
 const ADMIN='m@repay.sa', VERSION='NDA-v1';
 const NDA_TEXT="وحيث كانت طبيعة العمل المتفق عليه بين الطرفين تقتضي كشف الطرف الأول عن جزء معلوماته السرية للطرف الثاني واطلاعه عليها، لذا فقد اتفق الطرفان على ما يلي:\n\n1- يقر كلا الطرفين أن هذه الاتفاقية قد تحررت بغية حماية الملكية المشروعة والأعمال التجارية وغيرها من المصالح التي تخص كل طرف ويقصد بذلك أن تكون ملزمة وواجبة النفاذ.\n\n2- لأغراض هذه الاتفاقية:\n\n2-1 يقصد \"بالمعلومات السرية\" كافة المعلومات غير العامة والبيانات والوثائق بجميع أنواعها وفي أي شكل من أشكالها، ويشمل ذلك على سبيل المثال لا الحصر (أ) المعلومات المصرفية والشخصية والمالية لطرف ما أو عملاؤه (ب) المعلومات المحددة أو المفصح عنها صراحة أو ضمنا على أنها سرية (ج) المعلومات المتعارف عليها بشكل تقليدي في الأعمال التجارية لطرف ما كأسرار تجارية، (د) كافة أشكال وأنماط المعلومات المالية أو التجارية أو الفنية أو التشغيلية أو الهندسية بما في ذلك المنتجات والخدمات والمشورات والوسائل والتقنيات والعمليات والإجراءات والبرامج بغض النظر عن ما إذا كانت نسخ ورقية أو إلكترونية أو وسيط تخزين غير مادي، (هـ) كافة النسخ التي يتم توفيرها أو الإفصاح عنها من جانب طرف ما للطرف الآخر سواء خطيا أم شفهيا أم إلكترونيا أو بأي وسائل أخرى، وذلك في سياق التفاوض بشأن اتفاقية أو مذكرة تفاهم أو إبرامهما، وسواء تم إبرام أي منهما أم لا، أو في سياق إبرام أو تنفيذ أو تطبيق هذه الاتفاقية أو غيرها من الاتفاقيات المبرمة أو المنفذة فيما بعد.\n\n2-2 يقصد \"بالطرف\" أي من الطرفين الموقعين على هذه الاتفاقية، أو غيرها من الاتفاقيات المبرمة فيما بعد، وشركته القابضة أو الأم وشركاته التابعة للمجموعة، والموظفين بها والمتعهدون للطرف المعينين من جانبه لتقديم المشورة أو تنفيذ أو إجراء الأعمال أو الخدمات ذات الصلة بالمشروع.\n\n2-3 يقصد بالمشروع: مراجعة وتطوير الصيغ القياسية لنماذج العقود والاتفاقيات.\n\n3- يحق لكل طرف الاطلاع على المعلومات السرية واستخدامها للغرض الخاص بالمشروع فقط.\n\n3-1 لا يقوم أي طرف بنسخ أو إعادة إنتاج أي مادة تحتوي على معلومات سرية. ويتعين على أي منهما بناء على طلب الطرف الآخر إعادة كافة المواد أو المعلومات السرية في أي وقت أو التخلص منها عند الطلب دون أي تأخير غير مبرر.\n\n3-2 لا يجوز لأي طرف الإفصاح عن اسم الطرف الآخر (كمرجع) في أي نقاش أو عرض تقديمي أو حملة تسويقية لأي طرف ثالث دون الحصول على موافقة الطرف الآخر خطيا.\n\n3-3 في حالة قام أحد الطرفين بانتهاك أي من الشروط المنصوص عليها في هذه الاتفاقية بأي شكل من الأشكال، يكون ذلك الطرف مسؤولا عن تعويض الطرف الآخر فورا وعلى نحو كاف ودون المساس بأي من الحقوق القانونية التي قد تتاح للطرف الآخر نتيجة لهذا الانتهاك الوشيك أو الفعلي.\n\n4- يقوم كلا الطرفين بما يلي:\n\n4-1 الاحتفاظ بالمعلومات السرية في سياج من السرية التامة وتقييد إطلاع الموظفين أو الوكلاء أو المتنازل لهم عليها استنادا إلى احتياجهم لمعرفتها تحقيقا لأغراض المشروع، شريطة أن يكون هؤلاء الموظفين أو الوكلاء أو المتنازل لهم أو غير ذلك من الشركات التابعة المحددة في البند 2-2 أعلاه قد تم تعيينهم حسب الأصول القانونية من جانب الطرف المفوض بموجب التزامات السرية والقيود التي تعادل معايير هذه الاتفاقية.\n\n4-2 الامتناع عن استخدام المعلومات السرية بموجب هذه الاتفاقية لأي غرض آخر بخلاف أغراض هذا المشروع.\n\n4-3 عدم الكشف عن المعلومات السرية أو تحرير نسخ منها أو الإفصاح عنها للغير دون الحصول على الموافقة الخطية المسبقة لكلا الطرفين.\n\n5- تظل التزامات السرية الملزمة على كلا الطرفين بموجب هذه الاتفاقية قائمة طيلة مدة المشروع وبعد انتهاء المشروع المتفق عليه إلى حين إنهاء الطرفين لها بموجب اتفاق كتابي.\n\n6- بغض النظر عن أي شيء يرد على خلاف ذلك في هذه الاتفاقية، لا يتعهد أي من الطرفين بأي التزام يتعلق بأي من المعلومات السرية الخاصة بالطرف الآخر أو أي جزء، عندما تكون:\n\n• متاحة للعامة من دون إخلال أو إهمال غير مشروع من الطرف المستلم لتلك المعلومات؛\n• تم الحصول عليه بشكل قانوني من طرف آخر غير ملزم بالحفاظ على المعلومات السرية كملكية أو سرية؛\n• معروفة سلفا دون أي التزام بموجب هذه الاتفاقية للحفاظ عليها في سياج من السرية؛\n• تم تطويرها على نحو مستقل بشكل أو طريقة لا تشكل انتهاكا لهذه الاتفاقية.\n• تم الكشف عنها من جانب الطرف المستلم لها امتثالا لقرار أو توجيه محكمة أو هيئة حكومية أو جهة تنظيمية عامة.\n\n7- لا تمنح تحت هذه الاتفاقية أي من حقوق العلامة التجارية أو براءة اختراع أو حق نشر أو أي حق آخر من حقوق الملكية الفكرية أو يفترض منحها ضمنا بموجب الإفصاح أو في المعلومات السرية المفصح عنها.\n\n8- لا يجوز لأي طرف التنازل عن أي من حقوقه أو التزاماته المنصوص عليها بموجب هذه الاتفاقية أو نقلها أو استبدالها كليا أو جزئيا إلا بناء على موافقة خطية مسبقة من الطرف الآخر.\n\n9- تجري كافة المراسلات خطيا وتسلم باليد مقابل إيصال بالاستلام أو بموجب بريد مسجل مصادق عليه مسبقا يتم إرساله إلى المكتب المسجل للطرف وفقا لما ذكر أعلاه.\n\n10- تخضع هذه الاتفاقية في كافة أوجهها لقوانين المملكة العربية السعودية ولوائحها، جميع النزاعات الناشئة عن هذا الاتفاقية من اختصاص الجهات القضائية بالمملكة العربية السعودية.";
 const NDA_FOLDER='private-nda';
@@ -93,7 +93,7 @@ async function convertOfficePreview(bytes, extension) {
  }
 }
 
-export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,convertOffice=convertOfficePreview,workspaceUsers=async()=>[]){
+export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,convertOffice=convertOfficePreview){
  const sessions=new Map(),limits=new Map();let serial=Promise.resolve();
  let officePreview;
  const sharedStorage = env.DATAROOM_STORAGE_MODE === 'shared';
@@ -114,6 +114,19 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
  const isAdmin=role=>role==='owner'||role==='admin';
  const err=(status,message)=>Object.assign(new Error(message),{status});
  const key=()=>createHash('sha256').update(env.DATAROOM_ENCRYPTION_KEY).digest();
+ const assigned=task=>task.assignees??(task.assignee?[task.assignee]:[]);
+ const teamPeople=db=>Object.values(db.invites)
+  .filter(invite=>invite.role==='team'&&isActiveInvite(invite))
+  .map(invite=>({id:invite.email,name:db.acceptances[invite.email]?.name||invite.email}));
+ const teamKey=invite=>createHmac('sha256',key()).update('workspace-team:'+invite.email+':'+(invite.teamAccessId??invite.createdAt)).digest('hex');
+ const needsNda=(role,accepted)=>!isAdmin(role)&&role!=='team'&&accepted?.version!==VERSION;
+ function accessibleTask(db,user,id){
+  if(roleFor(db,user.email)!==user.role)throw err(403,'انتهت أو ألغيت صلاحية الوصول');
+  const task=db.workspaceTasks?.find(item=>item.id===id);
+  if(!task||(!isAdmin(user.role)&&!(user.role==='team'&&assigned(task).includes(user.email))))
+   throw err(404,'المهمة غير موجودة');
+  return task;
+ }
  function seal(buf){const iv=randomBytes(12),c=createCipheriv('aes-256-gcm',key(),iv);return Buffer.concat([iv,c.update(buf),c.final(),c.getAuthTag()]);}
  function open(buf){if(buf.length<28)throw err(503,'Storage unavailable');const d=createDecipheriv('aes-256-gcm',key(),buf.subarray(0,12));d.setAuthTag(buf.subarray(-16));return Buffer.concat([d.update(buf.subarray(12,-16)),d.final()]);}
  async function storage(name,method='GET',body){
@@ -195,6 +208,11 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
      limits.delete(attemptKey);
     }
     const invite=db.invites[email];
+    if(role==='team'){
+     const supplied=typeof data.teamKey==='string'&&/^[a-f0-9]{64}$/.test(data.teamKey)?data.teamKey:'';
+     if(!supplied||!timingSafeEqual(Buffer.from(supplied),Buffer.from(teamKey(invite))))
+      throw err(403,'افتح رابط دعوة الفريق المرسل إلى بريدك');
+    }
     if(invite){
      invite.firstLoginAt??=new Date().toISOString();
      invite.lastLoginAt=new Date().toISOString();
@@ -206,13 +224,57 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
    for(const [token,session] of sessions)if(session.exp<Date.now())sessions.delete(token);
    const token=randomBytes(32).toString('hex');
    sessions.set(token,{email,role,exp:Date.now()+3600000});
-   return json(res,200,{token,role,admin:isAdmin(role),needsNda:!isAdmin(role)&&accepted?.version!==VERSION,name:isAdmin(role)?'Admin':accepted?.name||''});
+   return json(res,200,{token,role,admin:isAdmin(role),needsNda:needsNda(role,accepted),name:isAdmin(role)?'Admin':accepted?.name||''});
   }
   const s=session(req);const currentDb=await readIndex();const role=roleFor(currentDb,s.email);if(!role||role!==s.role)throw err(403,'انتهت أو ألغيت صلاحية الوصول');const admin=isAdmin(role);
   if(route==='logout'&&req.method==='POST'){sessions.delete((req.headers.authorization||'').slice(7));return json(res,200,{ok:true});}
+  if(route==='workspace-chat'||route==='workspace-file'){
+   const taskId=url.searchParams.get('task');
+   const task=accessibleTask(currentDb,s,taskId);
+   const messages=currentDb.workspaceMessages?.[task.id]??[];
+   if(route==='workspace-file'&&req.method==='GET'){
+    const file=messages.find(message=>message.file?.id===url.searchParams.get('id'))?.file;
+    if(!file)throw err(404,'المرفق غير موجود');
+    const bytes=await storage('files/'+file.id+'.bin');
+    if(!bytes)throw err(404,'المرفق غير موجود');
+    res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(file.name),'Cache-Control':'no-store'});
+    return res.end(bytes);
+   }
+   if(route==='workspace-chat'&&req.method==='GET')return json(res,200,{messages,legacyNote:task.notes??''});
+   if(route!=='workspace-chat'||req.method!=='POST')throw err(405,'طريقة الطلب غير مدعومة');
+   const input=await body(req,14*1024*1024);
+   if(!input||typeof input.text!=='string'||input.text.length>3000)throw err(400,'نص الرسالة غير صالح');
+   const text=input.text.trim();
+   let attachment;
+   if(input.file){
+    const {name,data}=input.file;
+    if(typeof data!=='string'||!/^[A-Za-z0-9+/]*={0,2}$/.test(data))throw err(400,'ملف غير صالح');
+    const bytes=Buffer.from(data,'base64');
+    if(!bytes.length||bytes.length>10*1024*1024)throw err(413,'حجم المرفق الأقصى 10 ميغابايت');
+    attachment={bytes,file:{id:randomBytes(16).toString('hex'),name:cleanName(name),size:bytes.length}};
+   }
+   if(!text&&!attachment)throw err(400,'اكتب رسالة أو أرفق ملفًا');
+   const result=await mutate(async db=>{
+    accessibleTask(db,s,task.id);
+    db.workspaceMessages??={};
+    const thread=db.workspaceMessages[task.id]??=[];
+    if(thread.length>=500)throw err(409,'بلغت المحادثة الحد الأقصى للرسائل');
+    if(attachment)await storage('files/'+attachment.file.id+'.bin','PUT',seal(attachment.bytes));
+    const message={id:randomBytes(16).toString('hex'),author:db.acceptances[s.email]?.name||s.email,
+     at:new Date().toISOString(),text,...(attachment?{file:attachment.file}:{})};
+    thread.push(message);
+    return message;
+   });
+   return json(res,201,{message:result});
+  }
   if(route==='workspace'){
-   if(!admin)throw err(403,'غير مصرح لك بدخول مساحة المهام');
-   if(req.method==='GET')return json(res,200,{tasks:currentDb.workspaceTasks??[],people:await workspaceUsers()});
+   if(!admin&&role!=='team')throw err(403,'غير مصرح لك بدخول مساحة المهام');
+   if(req.method==='GET'){
+    const tasks=(currentDb.workspaceTasks??[]).filter(task=>admin||assigned(task).includes(s.email));
+    const ids=new Set(tasks.flatMap(assigned));
+    return json(res,200,{tasks,people:teamPeople(currentDb).filter(person=>admin||ids.has(person.id))});
+   }
+   if(!admin)throw err(403,'المدير فقط يمكنه تعديل المهام');
    if(req.method!=='POST')return json(res,405,{error:'طريقة الطلب غير مدعومة'});
    const input=await body(req);
    if(!input||typeof input!=='object')throw err(400,'طلب غير صالح');
@@ -220,15 +282,9 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
    if(details&&(typeof input.title!=='string'||!input.title.trim()||input.title.length>180||
     (input.description!==undefined&&(typeof input.description!=='string'||input.description.length>1000))))
     throw err(400,'تحقق من عنوان المهمة ووصفها');
-   if(input.action==='edit'&&input.field==='assignee'&&input.value!==''&&
-    !(await workspaceUsers()).some(person=>person.id===input.value))
-    throw err(400,'المسؤول غير موجود');
-   let assignees;
-   if(input.action==='assignees'){
-    if(!Array.isArray(input.ids)||input.ids.length>100||input.ids.some(id=>typeof id!=='string'||!/^\d+$/.test(id)))
-     throw err(400,'تحقق من قائمة المسؤولين');
-    assignees=new Set((await workspaceUsers()).map(person=>person.id));
-   }
+   if(input.action==='assignees'&&(!Array.isArray(input.ids)||input.ids.length>100||
+    input.ids.some(id=>typeof id!=='string'||id.length>254)))throw err(400,'تحقق من قائمة المسؤولين');
+   let removedFiles=[];
    const task=await mutate(db=>{
     if(roleFor(db,s.email)!==s.role||!isAdmin(s.role))throw err(403,'غير مصرح لك');
     const tasks=db.workspaceTasks??=[];
@@ -242,12 +298,17 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
      if(!Array.isArray(input.ids)||!input.ids.length||input.ids.length>500||input.ids.some(id=>typeof id!=='string'||!/^[a-f0-9]{32}$/.test(id)))throw err(400,'تحديد غير صالح');
      const ids=new Set(input.ids);
      db.workspaceTasks=tasks.filter(task=>!ids.has(task.id));
+     for(const id of ids){
+      for(const message of db.workspaceMessages?.[id]??[])if(message.file)removedFiles.push(message.file.id);
+      if(db.workspaceMessages)delete db.workspaceMessages[id];
+     }
      return null;
     }
     const task=tasks.find(task=>task.id===input.id);
     if(!task)throw err(404,'المهمة غير موجودة');
     if(input.action==='assignees'){
-     const previous=task.assignees??(task.assignee?[task.assignee]:[]);
+     const assignees=new Set(teamPeople(db).map(person=>person.id));
+     const previous=assigned(task);
      const ids=[...new Set(input.ids)];
      if(ids.some(id=>!assignees.has(id)&&!previous.includes(id)))throw err(400,'المسؤول غير موجود');
      task.assignees=ids;
@@ -268,16 +329,24 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
      if(!/^\d{4}-\d{2}-\d{2}$/.test(value)||!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==value)throw err(400,field==='due'?'تاريخ الاستحقاق غير صالح':'تاريخ الإكمال غير صالح');
     }
     task[field]=field==='title'?value.trim():value;
-    if(field==='assignee')task.assignees=value?[value]:[];
+    if(field==='assignee'){
+     if(value&&!teamPeople(db).some(person=>person.id===value))throw err(400,'المسؤول غير موجود');
+     task.assignees=value?[value]:[];
+    }
     return task;
    });
+   for(const id of removedFiles){
+    try{await storage('files/'+id+'.bin','DELETE');}
+    catch{console.warn('Workspace attachment cleanup failed');}
+   }
    return json(res,200,{task});
   }
   const accepted=currentDb.acceptances[s.email];
   if(route==='session'&&req.method==='GET')return json(res,200,{
-   email:s.email,role,admin,needsNda:!isAdmin(role)&&accepted?.version!==VERSION,
+   email:s.email,role,admin,needsNda:needsNda(role,accepted),
    name:admin?'Admin':accepted?.name||'',
   });
+  if(role==='team')throw err(403,'هذا الحساب مخصص لمساحة المهام');
   if(route==='accept'&&req.method==='POST'){
    if(admin)return json(res,200,{ok:true,admin:true,name:'Admin'});
    const d=await body(req);if(d.agree!==true||d.version!==VERSION)throw err(400,'NDA acceptance required');const name=cleanName(d.name);
@@ -366,7 +435,8 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
   }
   if(route==='invites'&&req.method==='GET'){
    const invites=Object.values(db.invites).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))
-    .map(invite=>({...invite,status:inviteStatus(invite),editable:invite.email!==s.email}));
+    .map(({teamAccessId,...invite})=>({...invite,status:inviteStatus(invite),editable:invite.email!==s.email,
+      ...(invite.role==='team'&&isActiveInvite(invite)?{teamKey:teamKey({...invite,teamAccessId})}:{})}));
    return json(res,200,{invites});
   }
   if(['invite','edit-invite','revoke'].includes(route)&&req.method==='POST'){
@@ -389,6 +459,10 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
      if(existing.role==='team'&&input.role!=='team'&&!validDuration)throw err(400,'اختر مدة الوصول للصلاحية الجديدة');
      invalidateSessions=existing.role!==input.role;
      existing.role=input.role;
+     if(invalidateSessions&&input.role==='team'){
+      existing.teamAccessId=randomBytes(16).toString('hex');
+      existing.firstLoginAt=null;
+     }
      if(input.role==='team')existing.expiresAt=null;
      else if(days!==undefined)existing.expiresAt=new Date(Date.now()+duration*86400000).toISOString();
      return existing;
@@ -401,6 +475,7 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
     if(isActiveInvite(existing))throw err(409,'لهذا الحساب دعوة سارية. عدّل الصلاحية من القائمة.');
     const now=Date.now();
     const item={email,role:input.role,createdAt:new Date(now).toISOString(),expiresAt:input.role==='team'?null:new Date(now+duration*86400000).toISOString(),firstLoginAt:null,lastLoginAt:null,revokedAt:null};
+    if(input.role==='team')item.teamAccessId=randomBytes(16).toString('hex');
     index.invites[email]=item;
     return item;
    });

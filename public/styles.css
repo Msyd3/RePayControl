@@ -114,7 +114,7 @@
 .invite-badge{grid-column:4;justify-self:end;margin-block-start:4px;white-space:nowrap;font-size:12px;border-radius:99px;padding:4px 9px;background:#eeeeee;color:#4b4b4b}
 .invite-badge[data-status=Invited],.invite-badge[data-status=Pending]{background:#fff2dc;color:#78551f}
 .invite-badge[data-status=Accepted],.invite-badge[data-status=Active]{background:#e9f3eb;color:#345f3e}
-.invite-badge[data-status=Revoked]{background:#fbe8e8;color:#982b2b}
+.invite-badge[data-status=Revoked],.invite-badge[data-status=Expired]{background:#fbe8e8;color:#982b2b}
 .invites-dialog :is(input,select,textarea){font-size:16px;border:0;background:#f6f6f6}
 .invites-dialog :is(input,select,textarea,button,summary):focus-visible{outline:none;box-shadow:none;background:#e7e7e7}
 .invites-dialog input:focus,.invites-dialog select:focus,.invites-dialog textarea:focus{outline:none;box-shadow:none;background:#ededed}
@@ -249,3 +249,18 @@ html:has(.control-layout:not([hidden])){background:#fff}
 .workspace-summary dd{margin:0;font-weight:700;color:#242832;font-variant-numeric:tabular-nums}
 .workspace-table th{color:#343945;font-weight:700}
 .workspace-task-title{color:#414651;font-size:16px;font-weight:600}
+
+.workspace-table input[type=date][data-empty=true]:not(:focus){color:transparent}
+.workspace-table input[type=date][data-empty=true]:not(:focus)::-webkit-datetime-edit{visibility:hidden}
+.workspace-table :is(select,input):disabled{opacity:1;cursor:default}
+.workspace-assignee-names{overflow-wrap:anywhere}
+.workspace-chat-button,#workspace-task-chat{border:0;border-radius:8px;padding:8px 10px;background:#edf0f4;text-align:start}
+.workspace-chat{width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px)}
+.workspace-chat-description{white-space:pre-wrap;overflow-wrap:anywhere}
+.workspace-chat-description:empty,.workspace-chat-status:empty{display:none}
+.workspace-chat-messages{display:grid;gap:8px;max-height:min(38vh,360px);overflow:auto;padding:0;list-style:none}
+.workspace-chat-messages li{padding:9px 12px;border-radius:10px;background:#f1f3f6;overflow-wrap:anywhere}
+.workspace-chat-messages time{margin-inline-start:8px;color:var(--muted);font-size:12px}
+.workspace-chat-messages p{margin:4px 0;white-space:pre-wrap}
+.workspace-chat-messages button{max-width:100%;overflow-wrap:anywhere;border:0;border-radius:6px;padding:4px 8px;background:white}
+.workspace-chat input[type=file]{min-width:0;font-size:14px}
