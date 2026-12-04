@@ -5,6 +5,8 @@ import {extname, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {promisify} from 'node:util';
 import {normalizeDigits} from './auth.mjs';
+import {validAvatar} from './poc-snapshot.mjs';
+import {phoneAvatarLookupKey} from './wallet-avatars.mjs';
 import { taroutStorage } from './tarout-storage.mjs';
 import {createNdaPdf} from './nda-pdf.mjs';
 import {randomBytes,createCipheriv,createDecipheriv,createHash,createHmac,timingSafeEqual} from 'node:crypto';
@@ -93,7 +95,7 @@ async function convertOfficePreview(bytes, extension) {
  }
 }
 
-export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,convertOffice=convertOfficePreview){
+export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,convertOffice=convertOfficePreview,lookupAvatars=async()=>new Map()){
  const sessions=new Map(),limits=new Map();let serial=Promise.resolve();
  let officePreview;
  const sharedStorage = env.DATAROOM_STORAGE_MODE === 'shared';
@@ -119,6 +121,19 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
   .filter(invite=>invite.email!==ADMIN&&invite.role==='team'&&isActiveInvite(invite))
   .map(invite=>invite.email)]
   .map(email=>({id:email,name:db.acceptances[email]?.name||(email===ADMIN?'محمد السيد':email)}));
+ function avatarPhoneKey(value){
+  if(typeof value!=='string'||value.length>32)throw err(400,'أدخل رقم جوال سعودي صالحًا');
+  const digits=normalizeDigits(value).replace(/[\s()+-]/g,'');
+  const match=/^(?:00966|966|0)?(5[0-9]{8})$/.exec(digits);
+  if(!match)throw err(400,'أدخل رقم جوال سعودي صالحًا');
+  if(!env.POC_ANALYTICS_PASSWORD)throw err(503,'ربط الميموجي غير متاح حاليًا');
+  return phoneAvatarLookupKey('966'+match[1],env.POC_ANALYTICS_PASSWORD);
+ }
+ function setTeamPhone(db,email,phoneKey){
+  db.teamAvatarPhones??={};
+  if(phoneKey)db.teamAvatarPhones[email]=phoneKey;
+  else delete db.teamAvatarPhones[email];
+ }
  const teamKey=invite=>createHmac('sha256',key()).update('workspace-team:'+invite.email+':'+(invite.teamAccessId??invite.createdAt)).digest('hex');
  const needsNda=(role,accepted)=>!isAdmin(role)&&role!=='team'&&accepted?.version!==VERSION;
  const messageOwned=(message,user)=>message.authorEmail===user.email||(!message.authorEmail&&message.author===user.email);
@@ -312,9 +327,16 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
    if(req.method==='GET'){
     const tasks=(currentDb.workspaceTasks??[]).filter(task=>admin||assigned(task).includes(s.email));
     const ids=new Set(tasks.flatMap(assigned));
+    const people=teamPeople(currentDb).filter(person=>admin||ids.has(person.id));
+    const phoneKeys=new Set(people.map(person=>currentDb.teamAvatarPhones?.[person.id]).filter(Boolean));
+    const matches=phoneKeys.size?await lookupAvatars(phoneKeys).catch(()=>new Map()):new Map();
     return json(res,200,{tasks:tasks.map(task=>({...task,unread:(currentDb.workspaceMessages?.[task.id]??[])
      .some(message=>!messageOwned(message,s)&&message.at>readThrough(currentDb,task.id,s))})),
-     people:teamPeople(currentDb).filter(person=>admin||ids.has(person.id))});
+     people:people.map(person=>{
+      const avatarId=matches.get(currentDb.teamAvatarPhones?.[person.id]);
+      const fallback=createHmac('sha256',key()).update('workspace-avatar:'+person.id).digest()[0]%10+1;
+      return {...person,avatarId:validAvatar(avatarId)?avatarId:'remoji-'+String(fallback).padStart(2,'0')};
+     })});
    }
    if(!admin)throw err(403,'المدير فقط يمكنه تعديل المهام');
    if(req.method!=='POST')return json(res,405,{error:'طريقة الطلب غير مدعومة'});
@@ -479,8 +501,16 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
   if(route==='invites'&&req.method==='GET'){
    const invites=Object.values(db.invites).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))
     .map(({teamAccessId,...invite})=>({...invite,status:inviteStatus(invite),editable:invite.email!==s.email,
+      phoneLinked:invite.role==='team'&&Boolean(db.teamAvatarPhones?.[invite.email]),
       ...(invite.role==='team'&&isActiveInvite(invite)?{teamKey:teamKey({...invite,teamAccessId})}:{})}));
-   return json(res,200,{invites});
+   return json(res,200,{invites,...(s.role==='owner'?{ownerPhoneLinked:Boolean(db.teamAvatarPhones?.[s.email])}:{})});
+  }
+  if(route==='owner-avatar'&&req.method==='POST'){
+   if(s.role!=='owner')throw err(403,'المالك فقط يمكنه ربط ميموجي حسابه');
+   const input=await body(req);
+   const phoneKey=input.phone===''?null:avatarPhoneKey(input.phone);
+   await mutate(index=>setTeamPhone(index,s.email,phoneKey));
+   return json(res,200,{ok:true});
   }
   if(['invite','edit-invite','revoke'].includes(route)&&req.method==='POST'){
    const input=await body(req);
@@ -489,6 +519,7 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw err(400,'بريد إلكتروني غير صالح');
    if(email===ADMIN||email===s.email)throw err(403,'لا يمكن تعديل صلاحية هذا الحساب');
    if(route!=='revoke'&&!['admin','viewer','dataroom','team'].includes(input.role))throw err(400,'صلاحية غير صالحة');
+   const phoneKey=input.role==='team'&&input.phone!==undefined?(input.phone===''?null:avatarPhoneKey(input.phone)):undefined;
    const duration=Number(days);
    const validDuration=Number.isSafeInteger(duration)&&duration>=1&&duration<=3650;
    if(input.role!=='team'&&(route==='invite'||(route==='edit-invite'&&days!==undefined))&&!validDuration)
@@ -508,17 +539,22 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
      }
      if(input.role==='team')existing.expiresAt=null;
      else if(days!==undefined)existing.expiresAt=new Date(Date.now()+duration*86400000).toISOString();
+     if(phoneKey!==undefined||input.role!=='team')setTeamPhone(index,email,phoneKey);
      return existing;
     }
     if(route==='revoke'){
      if(!existing)throw err(404,'الدعوة غير موجودة');
      existing.revokedAt=new Date().toISOString();
+     if(index.teamAvatarPhones)delete index.teamAvatarPhones[email];
      return existing;
     }
     if(isActiveInvite(existing))throw err(409,'لهذا الحساب دعوة سارية. عدّل الصلاحية من القائمة.');
     const now=Date.now();
     const item={email,role:input.role,createdAt:new Date(now).toISOString(),expiresAt:input.role==='team'?null:new Date(now+duration*86400000).toISOString(),firstLoginAt:null,lastLoginAt:null,revokedAt:null};
-    if(input.role==='team')item.teamAccessId=randomBytes(16).toString('hex');
+    if(input.role==='team'){
+     item.teamAccessId=randomBytes(16).toString('hex');
+     setTeamPhone(index,email,phoneKey);
+    }
     index.invites[email]=item;
     return item;
    });

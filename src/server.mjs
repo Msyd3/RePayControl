@@ -49,7 +49,13 @@ export function createApp({env=process.env,store,fetcher=fetch,journal=null}={})
   }
   const readUsers=backedReport('users',()=>pocSnapshot(env,fetcher),
     (incoming,saved)=>Array.isArray(incoming.users)&&(!saved||incoming.users.length>=saved.users.length));
-  const dataRoom=createDataRoom(env,fetcher);
+  const dataRoom=createDataRoom(env,fetcher,undefined,undefined,async keys=>{
+    const snapshot=await readUsers();
+    if(snapshot.state!=='connected')return new Map();
+    return new Map(snapshot.users.filter(user=>keys.has(user.phoneAvatarKey)).map(user=>[
+      user.phoneAvatarKey,store.avatar(user.waitlistNumber)??user.avatarId,
+    ]));
+  });
   const readMeasurement=backedReport('measurement',readGoogle,()=>true);
   const retention=journal||env.RETENTION_DAYS==='0'?0:Math.max(1,Math.min(365,Number(env.RETENTION_DAYS)||90));
   if(!store){mkdirSync(env.DATA_DIR||'data',{recursive:true});store=new Store(path.join(env.DATA_DIR||'data','control.sqlite'),env.SESSION_SECRET||'',retention);}

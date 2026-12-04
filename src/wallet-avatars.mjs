@@ -1,4 +1,7 @@
 import { createHmac } from 'node:crypto';
+
+export const phoneAvatarLookupKey=(phone,secret)=>createHmac('sha256',secret)
+  .update('repay-avatar-phone:'+phone).digest('hex');
 function defaultPhoneAvatar(phone){
   let hash=2166136261;
   for(const digit of phone)hash=Math.imul(hash^digit.charCodeAt(0),16777619);
@@ -21,8 +24,7 @@ export async function walletAvatars(id,env,fetcher,store,readUsers,journal){
     // This ID comes from the verified server-side review, never from a phone supplied by the browser.
     const phone=person?.id;
     if(typeof phone!=='string'||!/^9665[0-9]{8}$/.test(phone))return null;
-    const lookupKey=createHmac('sha256',env.POC_ANALYTICS_PASSWORD||'')
-      .update('repay-avatar-phone:'+phone).digest('hex');
+    const lookupKey=phoneAvatarLookupKey(phone,env.POC_ANALYTICS_PASSWORD||'');
     const user=users.find(record=>record.phoneAvatarKey===lookupKey);
     const selected=user?store.avatar(user.waitlistNumber):null;
     if(selected)return [role,selected];
