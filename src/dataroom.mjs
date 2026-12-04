@@ -503,7 +503,7 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
     .map(({teamAccessId,...invite})=>({...invite,status:inviteStatus(invite),editable:invite.email!==s.email,
       phoneLinked:invite.role==='team'&&Boolean(db.teamAvatarPhones?.[invite.email]),
       ...(invite.role==='team'&&isActiveInvite(invite)?{teamKey:teamKey({...invite,teamAccessId})}:{})}));
-   return json(res,200,{invites,...(s.role==='owner'?{ownerPhoneLinked:Boolean(db.teamAvatarPhones?.[s.email])}:{})});
+   return json(res,200,{invites,serverTime:new Date().toISOString(),...(s.role==='owner'?{ownerPhoneLinked:Boolean(db.teamAvatarPhones?.[s.email])}:{})});
   }
   if(route==='owner-avatar'&&req.method==='POST'){
    if(s.role!=='owner')throw err(403,'المالك فقط يمكنه ربط ميموجي حسابه');

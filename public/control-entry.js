@@ -80,28 +80,56 @@ window.setupControlInvitations = api => {
   const $ = id => document.getElementById(id);
 
   const roleLabels = {dataroom: 'البيانات', viewer: 'متصفح', team: 'فريق', admin: 'مدير'};
-  const expiryFormat = new Intl.DateTimeFormat('en-GB', {numberingSystem: 'latn', timeZone: 'Asia/Riyadh', day: '2-digit', month: '2-digit', year: 'numeric'});
+  const expiryFormat = new Intl.DateTimeFormat('en-GB', {numberingSystem: 'latn', timeZone: 'Asia/Riyadh', day: '2-digit', month: '2-digit', year: 'numeric', hour:'2-digit', minute:'2-digit', hourCycle:'h23'});
   const defaultMessage = 'مرحبًا،\n\nتمت دعوتك من قبل المدير للوصول إلى منصة OS من ري باي المالية . افتح الرابط وسجّل الدخول باستخدام البريد الإلكتروني اللي وصلتك عليه الدعوة\n\n' + new URL('/', location.origin).href + '';
   const statusLabels = {Invited: 'دعوة', Pending: 'انتظار', Accepted: 'قبول', Active: 'قبول', Expired: 'منتهي', Revoked: 'ملغاة'};
   let expiryTimer;
-  $('room-invites').addEventListener('close', () => clearTimeout(expiryTimer));
+  let invitePoll;
+  let inviteRequest = 0;
+  let inviteSnapshot;
+  const dialog = $('room-invites');
+  dialog.addEventListener('close', () => {
+    clearTimeout(expiryTimer);
+    clearInterval(invitePoll);
+    inviteRequest++;
+  });
+  const refreshOpenInvites = () => {
+    if (dialog.open && !document.hidden && !$('invite-list').querySelector('.invite-menu[open],.invite-actions:not([hidden])')) {
+      void openInvites(true);
+    }
+  };
+  document.addEventListener('visibilitychange', refreshOpenInvites);
 
-  async function openInvites() {
-    const dialog = $('room-invites');
-    if (!dialog.open) dialog.showModal();
+  async function openInvites(background = false) {
+    if (!dialog.open) {
+      dialog.showModal();
+      invitePoll = setInterval(refreshOpenInvites, 15000);
+    }
+    const request = ++inviteRequest;
     try {
-      const {invites, ownerPhoneLinked} = await api('invites');
+      const {invites, ownerPhoneLinked, serverTime} = await api('invites');
+      if (!dialog.open || request !== inviteRequest) return;
       $('owner-avatar-settings').hidden = ownerPhoneLinked === undefined;
       $('owner-avatar-form').querySelector('[data-unlink-owner]').hidden = !ownerPhoneLinked;
       clearTimeout(expiryTimer);
       let nextExpiry = Infinity;
-      const now = Date.now();
-      const rows = invites.map(invite => {
-        const expiry = new Date(invite.expiresAt ?? NaN);
-        const expiresAt = expiry.getTime();
+      const now = Date.parse(serverTime) || Date.now();
+      const currentInvites = invites.map(invite => {
+        const expiresAt = Date.parse(invite.expiresAt);
         const revoked = invite.revokedAt || invite.status === 'Revoked';
         const inviteState = revoked ? 'Revoked' : expiresAt <= now ? 'Expired' : invite.status;
         if (!revoked && expiresAt > now) nextExpiry = Math.min(nextExpiry, expiresAt);
+        return {...invite, status:inviteState};
+      });
+      if (Number.isFinite(nextExpiry)) expiryTimer = setTimeout(() => {
+        if (dialog.open) void openInvites(true);
+      }, Math.min(2_147_483_647, Math.max(0, nextExpiry - now)));
+      const snapshot = JSON.stringify(currentInvites);
+      if (background && (snapshot === inviteSnapshot || $('invite-list').querySelector('.invite-menu[open],.invite-actions:not([hidden])'))) return;
+      inviteSnapshot = snapshot;
+      const rows = currentInvites.map(invite => {
+        const expiry = new Date(invite.expiresAt ?? NaN);
+        const inviteState = invite.status;
         const row = document.createElement('li');
         const identity = document.createElement('div');
         identity.className = 'invite-identity';
@@ -115,7 +143,14 @@ window.setupControlInvitations = api => {
         if (invite.expiresAt === null || Number.isFinite(expiry.getTime())) {
           const expiryLabel = document.createElement('span');
           expiryLabel.className = 'invite-expiry';
-          expiryLabel.textContent = invite.expiresAt === null ? 'بدون مدة محددة' : (inviteState === 'Expired' ? 'انتهى ' : 'ينتهي ') + expiryFormat.format(expiry);
+          if (invite.expiresAt === null) expiryLabel.textContent = 'بدون مدة محددة';
+          else {
+            expiryLabel.title = 'بتوقيت الرياض';
+            const timestamp = document.createElement('bdi');
+            timestamp.dir = 'ltr';
+            timestamp.textContent = expiryFormat.format(expiry);
+            expiryLabel.append(inviteState === 'Expired' ? 'انتهى ' : 'ينتهي ', timestamp);
+          }
           identity.append(expiryLabel);
         }
         const heading = document.createElement('div');
@@ -250,11 +285,8 @@ window.setupControlInvitations = api => {
         rows.push(empty);
       }
       $('invite-list').replaceChildren(...rows);
-      if (dialog.open && Number.isFinite(nextExpiry)) expiryTimer = setTimeout(() => {
-        if (dialog.open) void openInvites();
-      }, Math.min(2_147_483_647, Math.max(0, nextExpiry - Date.now())));
     } catch (error) {
-      $('invite-status').textContent = error.message;
+      if (!background && dialog.open && request === inviteRequest) $('invite-status').textContent = error.message;
     }
   }
 
@@ -299,7 +331,7 @@ window.setupControlInvitations = api => {
     }
   };
 
-  trigger.addEventListener('click', openInvites);
+  trigger.addEventListener('click', () => void openInvites());
 };
 
 
@@ -864,8 +896,11 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
         const oldScroll = chatList.scrollTop;
         chatSnapshot = nextSnapshot;
         let previousDay;
-        chatList.replaceChildren(...messages.flatMap(message => {
+        let dayMessages;
+        const history = document.createDocumentFragment();
+        for (const message of messages) {
           const item = document.createElement('li');
+          item.className = 'workspace-chat-message';
           item.dataset.mine = String(Boolean(message.mine));
           const bubble = document.createElement('div');
           bubble.className = 'workspace-chat-bubble';
@@ -889,28 +924,39 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
             file.onclick = () => downloadChatFile(task, message.file, file);
             bubble.append(file);
           }
-          if (!message.at) return [item];
-          const sentAt = new Date(message.at);
+          const sentAt = new Date(message.at ?? NaN);
+          if (!Number.isFinite(sentAt.getTime())) {
+            (dayMessages ?? history).append(item);
+            continue;
+          }
           const stamp = document.createElement('time');
           stamp.dateTime = message.at;
           stamp.dir = 'ltr';
           stamp.textContent = chatTime.format(sentAt);
           bubble.append(stamp);
           const day = dateKey(sentAt);
-          if (day === previousDay) return [item];
-          previousDay = day;
-          const divider = document.createElement('li');
-          divider.className = 'workspace-chat-day';
-          const date = document.createElement('time');
-          date.dateTime = day;
-          date.dir = 'rtl';
-          const numericDate = document.createElement('bdi');
-          numericDate.dir = 'ltr';
-          numericDate.textContent = day.split('-').reverse().join('/');
-          date.append(chatWeekday.format(sentAt) + ' ', numericDate);
-          divider.append(date);
-          return [divider,item];
-        }));
+          if (day !== previousDay) {
+            previousDay = day;
+            const group = document.createElement('li');
+            group.className = 'workspace-chat-group';
+            const divider = document.createElement('div');
+            divider.className = 'workspace-chat-day';
+            const date = document.createElement('time');
+            date.dateTime = day;
+            date.dir = 'rtl';
+            const numericDate = document.createElement('bdi');
+            numericDate.dir = 'ltr';
+            numericDate.textContent = day.split('-').reverse().join('/');
+            date.append(chatWeekday.format(sentAt) + ' ', numericDate);
+            divider.append(date);
+            dayMessages = document.createElement('ul');
+            dayMessages.className = 'workspace-chat-day-messages';
+            group.append(divider, dayMessages);
+            history.append(group);
+          }
+          dayMessages.append(item);
+        }
+        chatList.replaceChildren(history);
         chatStatus.textContent = messages.length ? '' : 'ما فيه رسائل للحين';
         chatList.scrollTop = atEnd ? chatList.scrollHeight : oldScroll;
       }

@@ -63,6 +63,7 @@ for (const storageMode of ['shared', 'dedicated', 'attached']) test(storageMode 
   assert.equal((await call('invite',{email:'expired@example.com',role:'viewer',days:7},admin.token)).status,200);
  }finally{Date.now=realNow;}
  assert.equal((await inviteFor('expired@example.com',admin.token)).status,'Expired');
+ assert.ok(Math.abs(Date.parse((await call('invites',undefined,admin.token)).body.serverTime)-Date.now())<10_000);
  assert.equal((await call('login',{email:'expired@example.com'})).status,403);
  const a=await call('list',undefined,admin.token);const f=a.body.files.find(x=>x.name.endsWith('.pdf'));assert.ok(f);assert.equal(f.parent,'private-nda');
  const manifest=await call('preview?id='+f.id,undefined,admin.token);
