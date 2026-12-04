@@ -5,6 +5,12 @@ function setupControlLogin() {
   const email = document.querySelector('#login-email');
   const password = document.querySelector('#password');
   const passwordField = document.querySelector('#login-password-field');
+  const invitation = new URLSearchParams(location.hash.slice(1));
+  const teamKey = invitation.get('team-key');
+  if (teamKey) {
+    email.value = invitation.get('email') ?? '';
+    history.replaceState(null, '', location.pathname + location.search);
+  }
 
   password.addEventListener('input', () => {
     password.value = password.value
@@ -29,7 +35,7 @@ function setupControlLogin() {
       const response = await fetch(origin + '/api/dataroom/login', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({email: email.value.trim(), password: passwordField.hidden ? undefined : password.value}),
+        body: JSON.stringify({email: email.value.trim(), password: passwordField.hidden ? undefined : password.value, teamKey}),
       });
       const session = await response.json();
       if (!response.ok) throw Error(session.error || 'تعذر تسجيل الدخول');
@@ -42,6 +48,7 @@ function setupControlLogin() {
       password.value = '';
       sessionStorage.setItem('repay-control-session', session.token);
       if (session.role === 'dataroom') location.replace('/dataroom/');
+      else if (session.role === 'team') location.replace('/#workspace');
       else location.reload();
     } catch (error) {
       status.textContent = error.message;
@@ -72,7 +79,7 @@ window.setupControlInvitations = api => {
   const roleLabels = {dataroom: 'البيانات', viewer: 'متصفح', team: 'فريق', admin: 'مدير'};
   const expiryFormat = new Intl.DateTimeFormat('en-GB', {numberingSystem: 'latn', timeZone: 'Asia/Riyadh', day: '2-digit', month: '2-digit', year: 'numeric'});
   const defaultMessage = 'مرحبًا،\n\nتمت دعوتك من قبل المدير للوصول إلى منصة OS من ري باي المالية . افتح الرابط وسجّل الدخول باستخدام البريد الإلكتروني اللي وصلتك عليه الدعوة\n\n' + new URL('/', location.origin).href + '';
-  const statusLabels = {Invited: 'دعوة', Pending: 'انتظار', Accepted: 'قبول', Active: 'قبول', Expired: 'منتهية', Revoked: 'ملغاة'};
+  const statusLabels = {Invited: 'دعوة', Pending: 'انتظار', Accepted: 'قبول', Active: 'قبول', Expired: 'منتهي', Revoked: 'ملغاة'};
 
   async function openInvites() {
     const dialog = $('room-invites');
@@ -183,9 +190,27 @@ window.setupControlInvitations = api => {
         send.textContent = 'إرسال';
         const recipient = encodeURIComponent(invite.email).replace('%40', '@');
         const subject = encodeURIComponent('دعوة إلى ري باي');
-        send.href = 'mailto:' + recipient + '?subject=' + subject + '&body=' + encodeURIComponent(defaultMessage);
+        const teamLink = invite.teamKey ? new URL('/', location.origin) : null;
+        if (teamLink) teamLink.hash = new URLSearchParams({'team-key': invite.teamKey, email: invite.email}).toString();
+        const message = teamLink ? 'افتح رابطك الخاص للدخول إلى مساحة فريق ري باي:\n' + teamLink.href : defaultMessage;
+        send.href = 'mailto:' + recipient + '?subject=' + subject + '&body=' + encodeURIComponent(message);
         send.onclick = () => { menu.open = false; };
         choices.append(edit, revoke, send);
+        if (teamLink) {
+          const copy = document.createElement('button');
+          copy.type = 'button';
+          copy.textContent = 'نسخ رابط الفريق';
+          copy.onclick = async () => {
+            try {
+              await navigator.clipboard.writeText(teamLink.href);
+              $('invite-status').textContent = 'تم نسخ الرابط الخاص لهذا العضو';
+            } catch {
+              $('invite-status').textContent = 'تعذر النسخ. استخدم خيار إرسال الدعوة.';
+            }
+            menu.open = false;
+          };
+          choices.append(copy);
+        }
         actions.append(select, duration, save);
         row.append(actions);
         return row;
@@ -288,7 +313,7 @@ document.addEventListener('click', event => {
 });
 
 
-window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false) => {
+window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnly = false) => {
   const link = layout.querySelector('[data-workspace-link]');
   link.hidden = !allowed;
   if (layout.querySelector('#workspace')) return;
@@ -312,7 +337,7 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false) => {
       <table role="table" aria-label="المهام">
         <thead><tr>
           <th scope="col">المهمة</th><th scope="col">الحالة</th>
-          <th scope="col">المسؤول</th><th scope="col">تاريخ الاستحقاق</th><th scope="col">تاريخ الإكمال</th><th scope="col">ملاحظة</th>
+          <th scope="col">المسؤول</th><th scope="col">تاريخ الاستحقاق</th><th scope="col">تاريخ الإكمال</th><th scope="col">الملاحظات</th>
         </tr></thead>
         <tbody role="rowgroup"></tbody>
       </table>
@@ -322,11 +347,23 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false) => {
         <header><h2 id="workspace-sheet-title"></h2><button type="button" aria-label="إغلاق">×</button></header>
         <label>العنوان<input name="title" maxlength="180" required autofocus></label>
         <label>الوصف<textarea name="description" maxlength="1000" rows="4"></textarea></label>
+        <button type="button" id="workspace-task-chat" hidden>محادثة المهمة</button>
         <p role="alert" class="workspace-sheet-error"></p>
         <div class="workspace-sheet-actions">
           <button type="submit" class="primary">حفظ</button>
           <button type="button" id="workspace-delete" hidden>حذف</button>
         </div>
+      </form>
+    </dialog>
+    <dialog class="workspace-sheet workspace-chat" aria-labelledby="workspace-chat-title">
+      <header><h2 id="workspace-chat-title"></h2><button type="button" aria-label="إغلاق">×</button></header>
+      <p class="workspace-chat-description"></p>
+      <ol class="workspace-chat-messages" aria-label="رسائل المهمة"></ol>
+      <p role="status" class="workspace-chat-status"></p>
+      <form>
+        <label>الرسالة<textarea name="message" maxlength="3000" rows="2"></textarea></label>
+        <label>إرفاق ملف<input type="file" name="attachment"></label>
+        <button class="primary" type="submit">إرسال</button>
       </form>
     </dialog>`;
   layout.append(board);
@@ -339,6 +376,8 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false) => {
   const form = sheet.querySelector('form');
   const submit = form.querySelector('[type=submit]');
   const sheetError = find('.workspace-sheet-error');
+  const taskChat = find('#workspace-task-chat');
+  add.hidden = teamOnly;
   const statuses = {todo: 'Not started', progress: 'In progress', done: 'Done', blocked: 'Hold'};
   const dateInRiyadh = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -383,7 +422,7 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false) => {
   function openSheet(task) {
     if (busy || pending.size) return;
     editing = task;
-    remove.hidden = !task;
+    remove.hidden = taskChat.hidden = !task;
     find('#workspace-sheet-title').textContent = task ? 'تفاصيل المهمة' : 'إضافة مهمة';
     form.elements.title.value = task?.title ?? '';
     form.elements.description.value = task?.description ?? task?.notes ?? '';
@@ -443,7 +482,7 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false) => {
       const name = document.createElement('bdi');
       name.textContent = task.title;
       title.append(name);
-      title.onclick = () => openSheet(task);
+      title.onclick = () => teamOnly ? openChat(task) : openSheet(task);
       row.insertCell().append(title);
 
       const state = document.createElement('select');
@@ -492,7 +531,7 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false) => {
           if (other !== assignee) other.open = false;
         }
         const ids = new Set(assigned());
-        checkboxes.replaceChildren(...[...new Set([...people.keys(), ...ids])].map(id => {
+        checkboxes.replaceChildren(...[...people.keys()].map(id => {
           const label = document.createElement('label');
           const box = document.createElement('input');
           box.type = 'checkbox';
@@ -525,7 +564,11 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false) => {
         }
       };
       showAssignees();
-      row.insertCell().append(assignee);
+      if (teamOnly) {
+        const cell = row.insertCell();
+        cell.className = 'workspace-assignee-names';
+        cell.append(...trigger.childNodes);
+      } else row.insertCell().append(assignee);
 
       const due = document.createElement('input');
       due.type = 'date';
@@ -557,6 +600,8 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false) => {
         row.dataset.sortDate = task.status === 'done' ? task.completedAt || '' : task.due || '9999-12-31';
         const comparison = task.completedAt || (task.status !== 'done' ? dateKey(new Date()) : '');
         overdue.hidden = !(task.due && comparison && task.due < comparison);
+        due.dataset.empty = String(!task.due);
+        completion.dataset.empty = String(!task.completedAt);
       };
       const updateOrder = () => {
         updateDates();
@@ -567,12 +612,13 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false) => {
       bindEdit(completion, task, 'completedAt', updateOrder);
       updateDates();
 
-      const note = document.createElement('textarea');
-      note.rows = 2;
-      note.dir = 'auto';
-      note.maxLength = 1000;
-      note.setAttribute('aria-label', 'ملاحظة — ' + task.title);
-      bindEdit(note, task, 'notes');
+      if (teamOnly) for (const control of [state, due, completion]) control.disabled = true;
+      const note = document.createElement('button');
+      note.type = 'button';
+      note.className = 'workspace-chat-button';
+      note.textContent = 'فتح المحادثة';
+      note.setAttribute('aria-label', 'محادثة ' + task.title);
+      note.onclick = () => openChat(task);
       row.insertCell().append(note);
       row.setAttribute('role', 'row');
       for (const cell of row.cells) cell.setAttribute('role', 'cell');
@@ -580,7 +626,143 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false) => {
     sortTaskRows();
   }
 
-  const canRefresh = () => !busy && !pending.size && !sheet.open &&
+  const chat = find('.workspace-chat');
+  const chatList = chat.querySelector('ol');
+  const chatStatus = chat.querySelector('[role=status]');
+  const chatForm = chat.querySelector('form');
+  const chatSubmit = chatForm.querySelector('button');
+  const chatDate = new Intl.DateTimeFormat('ar-SA', {
+    calendar:'gregory', timeZone:'Asia/Riyadh', dateStyle:'short', timeStyle:'short',
+  });
+  let conversation;
+  let chatTimer;
+  let chatLoading = false;
+  let chatSnapshot;
+  const chatRoute = task => 'workspace-chat?task=' + encodeURIComponent(task.id);
+
+  async function downloadChatFile(task, file, button) {
+    button.disabled = true;
+    try {
+      const blob = await api('workspace-file?task=' + encodeURIComponent(task.id) + '&id=' + encodeURIComponent(file.id), undefined, true);
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = file.name;
+      anchor.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      chatStatus.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function refreshChat() {
+    const task = conversation;
+    if (!task || !chat.open || chatLoading || chatSubmit.disabled) return;
+    chatLoading = true;
+    try {
+      const data = await api(chatRoute(task));
+      if (conversation !== task || !chat.open) return;
+      const snapshot = JSON.stringify(data);
+      if (snapshot === chatSnapshot) return;
+      chatSnapshot = snapshot;
+      const messages = data.legacyNote ? [{author:'ملاحظة سابقة', text:data.legacyNote}, ...data.messages] : data.messages;
+      chatList.replaceChildren(...messages.map(message => {
+        const item = document.createElement('li');
+        const author = document.createElement('strong');
+        author.textContent = message.author;
+        item.append(author);
+        if (message.at) {
+          const stamp = document.createElement('time');
+          stamp.dateTime = message.at;
+          stamp.textContent = chatDate.format(new Date(message.at));
+          item.append(stamp);
+        }
+        if (message.text) {
+          const body = document.createElement('p');
+          body.textContent = message.text;
+          item.append(body);
+        }
+        if (message.file) {
+          const file = document.createElement('button');
+          file.type = 'button';
+          file.textContent = message.file.name;
+          file.onclick = () => downloadChatFile(task, message.file, file);
+          item.append(file);
+        }
+        return item;
+      }));
+      chatStatus.textContent = messages.length ? '' : 'ما فيه رسائل للحين';
+      chatList.scrollTop = chatList.scrollHeight;
+    } catch (error) {
+      if (conversation === task) {
+        chatSnapshot = undefined;
+        chatList.replaceChildren();
+        chatStatus.textContent = error.message;
+      }
+    } finally {
+      chatLoading = false;
+    }
+  }
+
+  function openChat(task) {
+    conversation = task;
+    chatSnapshot = undefined;
+    chatList.replaceChildren();
+    chatForm.reset();
+    chatStatus.textContent = 'جارٍ تحميل المحادثة…';
+    find('#workspace-chat-title').textContent = task.title;
+    find('.workspace-chat-description').textContent = task.description ?? '';
+    chat.showModal();
+    void refreshChat();
+    chatTimer = setInterval(refreshChat, 5000);
+  }
+
+  taskChat.onclick = () => {
+    if (busy || !editing) return;
+    sheet.close();
+    openChat(editing);
+  };
+  chat.querySelector('header button').onclick = () => chat.close();
+  chat.addEventListener('close', () => {
+    clearInterval(chatTimer);
+    conversation = null;
+  });
+  chatForm.onsubmit = async event => {
+    event.preventDefault();
+    const task = conversation;
+    if (!task || chatSubmit.disabled) return;
+    const text = chatForm.elements.message.value.trim();
+    const file = chatForm.elements.attachment.files[0];
+    if (!text && !file) return;
+    chatSubmit.disabled = true;
+    try {
+      let attachment;
+      if (file) {
+        if (!file.size || file.size > 10*1024*1024) throw Error('حجم المرفق الأقصى 10 ميغابايت');
+        const data = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result).split(',')[1]);
+          reader.onerror = () => reject(Error('تعذر قراءة المرفق'));
+          reader.readAsDataURL(file);
+        });
+        attachment = {name:file.name, data};
+      }
+      await api(chatRoute(task), {text, file:attachment});
+      if (conversation === task) {
+        chatForm.reset();
+        chatStatus.textContent = '';
+      }
+    } catch (error) {
+      if (conversation === task) chatStatus.textContent = error.message;
+    } finally {
+      chatSubmit.disabled = false;
+    }
+    if (conversation === task) void refreshChat();
+  };
+
+  const canRefresh = () => !busy && !pending.size && !sheet.open && !chat.open &&
     !rows.querySelector('input:focus,select:focus,textarea:focus,details[open]');
 
   async function loadTasks() {
@@ -710,7 +892,7 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false) => {
         css.dataset.roomStyle = '';
         document.head.append(css);
       }
-      await import('/dataroom/room.js?v=workspace-summary-1');
+      await import('/dataroom/room.js?v=workspace-team-1');
       if (typeof window.mountControlDataRoom !== 'function') throw Error('تعذر تشغيل غرفة البيانات');
       roomHost.append(...fragments);
       room = await window.mountControlDataRoom(roomHost, true);
@@ -730,7 +912,7 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false) => {
   }
 
   const activeSection = () => {
-    if (allowed && location.hash === '#workspace') return 'workspace';
+    if (teamOnly || (allowed && location.hash === '#workspace')) return 'workspace';
     if (roomLink && location.hash === '#dataroom') return 'room';
     return 'page';
   };

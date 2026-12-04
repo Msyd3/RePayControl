@@ -83,7 +83,7 @@ function render(){
 }
 function toast(message){$('#toast').textContent=message;$('#toast').hidden=false;setTimeout(()=>$('#toast').hidden=true,4000);}
 function login(){state.authenticated=false;$('#app').hidden=true;$('#control-layout').hidden=true;$('#login-screen').hidden=false;}
-async function api(url,options){const headers=new Headers(options&&options.headers);if(adminToken)headers.set('Authorization','Bearer '+adminToken);const r=await fetch(apiOrigin+url,{...(options||{}),headers,credentials:apiOrigin?'omit':'same-origin'});if(r.status===401){login();throw Error('سجّل الدخول مجددًا');}const d=await r.json();if(!r.ok)throw Error(d.error||'تعذر تحميل البيانات');return d;}
+async function api(url,options,asBlob=false){const headers=new Headers(options&&options.headers);if(adminToken)headers.set('Authorization','Bearer '+adminToken);const r=await fetch(apiOrigin+url,{...(options||{}),headers,credentials:apiOrigin?'omit':'same-origin'});if(r.status===401){login();throw Error('سجّل الدخول مجددًا');}if(r.ok&&asBlob)return r.blob();const d=await r.json();if(!r.ok)throw Error(d.error||'تعذر تحميل البيانات');return d;}
 async function load(){
   if(!state.authenticated||state.loading||$('#avatar-picker').open)return;
   state.loading=true;
@@ -169,7 +169,12 @@ $('#export').addEventListener('click',async()=>{if(!state.report||state.exportin
  if(!adminToken){login();return;}
  try{
   const me=await api('/api/me');
-  readOnly=['viewer','team'].includes(me.role);
+  const teamOnly=me.role==='team';
+  readOnly=teamOnly||me.role==='viewer';
+  if(teamOnly){
+   $('.control-sidebar nav a').hidden=true;
+   $('[data-room-link]').hidden=true;
+  }
   window.applyControlPermissions(readOnly?me.role:'admin');
   $('#open-invites').hidden=readOnly;
   $('#app').classList.toggle('read-only',readOnly);
@@ -178,8 +183,8 @@ $('#export').addEventListener('click',async()=>{if(!state.report||state.exportin
   $('#login-screen').hidden=true;
   $('#control-layout').hidden=false;
   $('#app').hidden=false;
-  window.setupWorkspace($('#control-layout'), $('#app'), (route, data) => api('/api/dataroom/' + route, data === undefined ? undefined : {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)}), !readOnly, true);
-  await load();
+  window.setupWorkspace($('#control-layout'), $('#app'), (route, data, asBlob) => api('/api/dataroom/' + route, data === undefined ? undefined : {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)}, asBlob), !readOnly||teamOnly, !teamOnly, teamOnly);
+  if(!teamOnly)await load();
  }catch(error){
   if(error.message==='سجّل الدخول مجددًا'){
    try{

@@ -505,7 +505,7 @@ window.mountControlDataRoom = async (root, embedded = false) => {
     try {
       session = await api('session');
       if (!embedded && session.role !== 'dataroom') {
-        location.replace('/' + location.search + (location.hash === '#workspace' ? '#workspace' : '#dataroom'));
+        location.replace('/' + location.search + (session.role === 'team' || location.hash === '#workspace' ? '#workspace' : '#dataroom'));
         return;
       }
       if (session.needsNda) {

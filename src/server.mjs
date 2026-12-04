@@ -49,16 +49,7 @@ export function createApp({env=process.env,store,fetcher=fetch,journal=null}={})
   }
   const readUsers=backedReport('users',()=>pocSnapshot(env,fetcher),
     (incoming,saved)=>Array.isArray(incoming.users)&&(!saved||incoming.users.length>=saved.users.length));
-  const dataRoom=createDataRoom(env,fetcher,undefined,undefined,async()=>{
-    const snapshot=await readUsers();
-    if(snapshot.state!=='connected')return [];
-    return snapshot.users.filter(user=>Number.isSafeInteger(user.waitlistNumber)&&user.waitlistNumber>0)
-      .map(user=>({
-        id:String(user.waitlistNumber),
-        name:user.name,
-        avatarId:store.avatar(user.waitlistNumber)??user.avatarId,
-      }));
-  });
+  const dataRoom=createDataRoom(env,fetcher);
   const readMeasurement=backedReport('measurement',readGoogle,()=>true);
   const retention=journal||env.RETENTION_DAYS==='0'?0:Math.max(1,Math.min(365,Number(env.RETENTION_DAYS)||90));
   if(!store){mkdirSync(env.DATA_DIR||'data',{recursive:true});store=new Store(path.join(env.DATA_DIR||'data','control.sqlite'),env.SESSION_SECRET||'',retention);}
@@ -153,7 +144,8 @@ export function createApp({env=process.env,store,fetcher=fetch,journal=null}={})
       if(url.pathname.startsWith('/api/')){
         const role=authenticated(req)?'owner':await dataRoom.controlAccess(req);
         if(!role)return json(res,401,{error:'Unauthorized'});
-        if(['viewer','team'].includes(role)&&(req.method!=='GET'||!['/api/me','/api/control-report'].includes(url.pathname)))
+        if(role==='team'&&(req.method!=='GET'||url.pathname!=='/api/me'))return json(res,403,{error:'هذا الحساب مخصص لمساحة المهام'});
+        if(role==='viewer'&&(req.method!=='GET'||!['/api/me','/api/control-report'].includes(url.pathname)))
           return json(res,403,{error:'هذا الحساب للعرض فقط'});
         if(url.pathname==='/api/users/avatar'&&req.method==='POST'){
           if(!sameOrigin())return json(res,403,{error:'Forbidden'});
