@@ -52,6 +52,13 @@ for (const storageMode of ['shared', 'dedicated', 'attached']) test(storageMode 
  assert.equal((await inviteFor('investor@example.com',admin.token)).status,'Pending');
  const accepted=await call('accept',{name:'Investor Test',agree:true,version:'NDA-v1'},user.token);assert.equal(accepted.status,200,JSON.stringify(accepted));
  assert.equal((await inviteFor('investor@example.com',admin.token)).status,'Accepted');
+ const realNow=Date.now;
+ try{
+  Date.now=()=>realNow()-8*86400000;
+  assert.equal((await call('invite',{email:'expired@example.com',role:'viewer',days:7},admin.token)).status,200);
+ }finally{Date.now=realNow;}
+ assert.equal((await inviteFor('expired@example.com',admin.token)).status,'Expired');
+ assert.equal((await call('login',{email:'expired@example.com'})).status,403);
  const a=await call('list',undefined,admin.token);const f=a.body.files.find(x=>x.name.endsWith('.pdf'));assert.ok(f);assert.equal(f.parent,'private-nda');
  const manifest=await call('preview?id='+f.id,undefined,admin.token);
  assert.equal(manifest.status,200);
@@ -118,19 +125,36 @@ for (const storageMode of ['shared', 'dedicated', 'attached']) test(storageMode 
  const {task}= (await call('workspace',{action:'add',title:'مهمة خاصة'},newAdmin.token)).body;
  assert.equal(task.due,'');
  assert.deepEqual((await call('workspace',undefined,team.token)).body.tasks,[]);
- assert.deepEqual((await call('workspace',undefined,newAdmin.token)).body.people.map(person=>person.id),['team@example.com']);
+ assert.deepEqual((await call('workspace',undefined,newAdmin.token)).body.people.map(person=>person.id),['m@repay.sa','team@example.com']);
  assert.equal((await call('workspace',{action:'assignees',id:task.id,ids:['investor@example.com']},newAdmin.token)).status,400);
+ assert.equal((await call('workspace',{action:'assignees',id:task.id,ids:['m@repay.sa']},newAdmin.token)).status,200);
  const chatRoute='workspace-chat?task='+task.id;
  assert.equal((await call(chatRoute,undefined,team.token)).status,404);
  assert.equal((await call('workspace',{action:'assignees',id:task.id,ids:['team@example.com']},newAdmin.token)).status,200);
  assert.equal((await call('workspace',undefined,team.token)).body.tasks[0].id,task.id);
  assert.equal((await call('workspace',{action:'edit',id:task.id,field:'due',value:'2026-12-04'},team.token)).status,403);
+ for(const field of ['due','completedAt']){
+  for(const value of ['2026-12-04','2026-12-05','']){
+   assert.equal((await call('workspace',{action:'edit',id:task.id,field,value},newAdmin.token)).body.task[field],value);
+  }
+ }
  const message=await call(chatRoute,{text:'أرفقت الملف',file:{name:'notes.txt',data:Buffer.from('fixture').toString('base64')}},team.token);
  assert.equal(message.status,201);
  assert.equal((await call(chatRoute,undefined,newAdmin.token)).body.messages[0].text,'أرفقت الملف');
  const attachment='workspace-file?task='+task.id+'&id='+message.body.message.file.id;
  assert.equal((await call(attachment,undefined,again.token)).status,404);
  assert.equal((await call(attachment,undefined,team.token)).body.toString(),'fixture');
+ const teamMessage=message.body.message;
+ assert.equal(teamMessage.mine,true);
+ assert.equal('authorEmail' in teamMessage,false);
+ assert.equal((await call('workspace',undefined,newAdmin.token)).body.tasks[0].unread,true);
+ await call(chatRoute,{action:'read',id:teamMessage.id},newAdmin.token);
+ assert.equal((await call('workspace',undefined,newAdmin.token)).body.tasks[0].unread,false);
+ const adminMessage=(await call(chatRoute,{text:'شكرًا'},newAdmin.token)).body.message;
+ assert.equal((await call('workspace',undefined,team.token)).body.tasks[0].unread,true);
+ assert.equal((await call(chatRoute,{action:'delete',id:adminMessage.id},team.token)).status,403);
+ assert.equal((await call(chatRoute,{action:'delete',id:teamMessage.id},team.token)).status,200);
+ assert.equal((await call(attachment,undefined,team.token)).status,404);
  assert.equal((await call('workspace',{action:'assignees',id:task.id,ids:[]},newAdmin.token)).status,200);
  assert.equal((await call(chatRoute,{text:'غير مسموح'},team.token)).status,404);
  assert.equal((await call(attachment,undefined,team.token)).status,404);
