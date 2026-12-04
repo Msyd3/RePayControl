@@ -359,7 +359,7 @@ document.addEventListener('click', event => {
     if (event.clientX < bounds.left || event.clientX > bounds.right ||
         event.clientY < bounds.top || event.clientY > bounds.bottom) target.close();
   }
-  document.querySelectorAll('.file-menu[open], .invite-menu[open], .workspace-assignee[open], .workspace-message-menu[open]').forEach(menu => {
+  document.querySelectorAll('.file-menu[open], .invite-menu[open], .workspace-assignee[open]').forEach(menu => {
     if (!menu.contains(target)) menu.open = false;
   });
 });
@@ -766,10 +766,13 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
   const chatTime = new Intl.DateTimeFormat('en-GB', {
     numberingSystem:'latn', timeZone:'Asia/Riyadh', hour:'2-digit', minute:'2-digit',
   });
+  const chatWeekday = new Intl.DateTimeFormat('ar-SA', {timeZone:'Asia/Riyadh', weekday:'long'});
   let conversation;
   let chatTimer;
   let chatLoading = false;
   let chatSnapshot;
+  let pressTimer;
+  let removingMessage = false;
   let chatReadThrough = '';
   const chatRoute = task => 'workspace-chat?task=' + encodeURIComponent(task.id);
 
@@ -785,6 +788,47 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
     removeAttachment.hidden = !file;
     removeAttachment.textContent = file ? '× ' + file.name : '';
   }
+
+  function bindMessageActions(bubble, task, message) {
+    bubble.tabIndex = 0;
+    bubble.dataset.canDelete = 'true';
+    bubble.setAttribute('aria-keyshortcuts', 'Delete Shift+F10');
+    let press;
+    const stopPress = () => { clearTimeout(pressTimer); press = undefined; };
+    const isAttachment = event => event.target.closest('button');
+    const confirmRemoval = async () => {
+      stopPress();
+      if (!bubble.isConnected || conversation !== task || !chat.open || removingMessage) return;
+      removingMessage = true;
+      try {
+        if (!await window.confirmControlAction('حذف هذه الرسالة؟', true) || conversation !== task) return;
+        await api(chatRoute(task), {action:'delete', id:message.id});
+        void refreshChat();
+      } catch (error) { if (conversation === task) chatStatus.textContent = error.message; }
+      finally { removingMessage = false; }
+    };
+    bubble.addEventListener('pointerdown', event => {
+      if (event.button !== 0 || event.isPrimary === false || isAttachment(event)) return;
+      stopPress();
+      press = {id:event.pointerId, x:event.clientX, y:event.clientY};
+      pressTimer = setTimeout(confirmRemoval, 500);
+    });
+    bubble.addEventListener('pointermove', event => {
+      if (press && press.id === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) stopPress();
+    });
+    for (const type of ['pointerup','pointercancel','pointerleave']) bubble.addEventListener(type, stopPress);
+    bubble.addEventListener('contextmenu', event => {
+      if (isAttachment(event)) return;
+      event.preventDefault();
+      void confirmRemoval();
+    });
+    bubble.addEventListener('keydown', event => {
+      if (event.target !== bubble || event.repeat || !(event.key === 'Delete' || event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) return;
+      event.preventDefault();
+      void confirmRemoval();
+    });
+  }
+  chatList.addEventListener('scroll', () => clearTimeout(pressTimer), {passive:true});
   messageInput.oninput = attachmentInput.onchange = updateComposer;
   chatForm.querySelector('[data-attach]').onclick = () => attachmentInput.click();
   removeAttachment.onclick = () => { attachmentInput.value = ''; updateComposer(); };
@@ -830,33 +874,7 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
           author.dir = 'auto';
           author.textContent = message.author;
           if (!message.mine) bubble.append(author);
-          if (message.canDelete) {
-            const menu = document.createElement('details');
-            menu.className = 'workspace-message-menu';
-            const trigger = document.createElement('summary');
-            trigger.textContent = '⋯';
-            trigger.setAttribute('aria-label', 'خيارات الرسالة');
-            const removeMessage = document.createElement('button');
-            removeMessage.type = 'button';
-            removeMessage.textContent = 'حذف الرسالة';
-            removeMessage.onclick = async () => {
-              menu.open = false;
-              if (!await window.confirmControlAction('حذف هذه الرسالة؟', true) || conversation !== task) return;
-              try {
-                await api(chatRoute(task), {action:'delete', id:message.id});
-                void refreshChat();
-              } catch (error) { if (conversation === task) chatStatus.textContent = error.message; }
-            };
-            menu.append(trigger, removeMessage);
-            bubble.append(menu);
-          }
-          if (message.at) {
-            const stamp = document.createElement('time');
-            stamp.dateTime = message.at;
-            stamp.dir = 'ltr';
-            stamp.textContent = chatTime.format(new Date(message.at));
-            item.append(stamp);
-          }
+          if (message.canDelete) bindMessageActions(bubble, task, message);
           if (message.text) {
             const body = document.createElement('p');
             body.dir = 'auto';
@@ -872,15 +890,24 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
             bubble.append(file);
           }
           if (!message.at) return [item];
-          const day = dateKey(new Date(message.at));
+          const sentAt = new Date(message.at);
+          const stamp = document.createElement('time');
+          stamp.dateTime = message.at;
+          stamp.dir = 'ltr';
+          stamp.textContent = chatTime.format(sentAt);
+          bubble.append(stamp);
+          const day = dateKey(sentAt);
           if (day === previousDay) return [item];
           previousDay = day;
           const divider = document.createElement('li');
           divider.className = 'workspace-chat-day';
           const date = document.createElement('time');
           date.dateTime = day;
-          date.dir = 'ltr';
-          date.textContent = day.split('-').reverse().join('/');
+          date.dir = 'rtl';
+          const numericDate = document.createElement('bdi');
+          numericDate.dir = 'ltr';
+          numericDate.textContent = day.split('-').reverse().join('/');
+          date.append(chatWeekday.format(sentAt) + ' ', numericDate);
           divider.append(date);
           return [divider,item];
         }));
@@ -925,6 +952,7 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
   chat.querySelector('header button').onclick = () => chat.close();
   chat.addEventListener('close', () => {
     clearInterval(chatTimer);
+    clearTimeout(pressTimer);
     conversation = null;
     void loadTasks();
   });

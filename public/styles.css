@@ -286,22 +286,24 @@ html:has(.control-layout:not([hidden])){background:#fff}
 .workspace-chat header button{flex:none}
 .workspace-chat-description{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .workspace-chat-description:empty,.workspace-chat-status:empty{display:none}
-.workspace-chat-messages{display:grid;gap:9px;max-height:min(38dvh,360px);overflow:auto;padding:0;list-style:none;direction:ltr;scrollbar-width:none}
+.workspace-chat-messages{display:grid;gap:10px;max-height:min(38dvh,360px);overflow:auto;padding:0 7px 2px;list-style:none;direction:ltr;scrollbar-width:none}
 .workspace-chat-messages::-webkit-scrollbar{display:none}
 .workspace-chat-messages li{display:flex;align-items:center;gap:7px;min-width:0}
 .workspace-chat-messages li[data-mine=true]{flex-direction:row-reverse}
-.workspace-chat-bubble{display:flow-root;position:relative;min-width:0;max-width:min(78%,360px);padding:8px 13px;border-radius:24px;background:#eef0f2;color:#26282d;overflow-wrap:anywhere;font-size:14px;text-align:start}
-[data-mine=true]>.workspace-chat-bubble{background:#e5f1fc;color:#112b49}
-.workspace-chat-bubble:has(.workspace-message-menu){padding-inline-end:28px}
+.workspace-chat-bubble{--bubble-background:#eef0f2;position:relative;min-width:0;max-width:min(82%,390px);padding:8px 12px 6px;border-radius:18px 18px 18px 5px;background:var(--bubble-background);color:#26282d;overflow-wrap:anywhere;font-size:14px;text-align:start}
+[data-mine=true]>.workspace-chat-bubble{--bubble-background:#e5f1fc;border-radius:18px 18px 5px 18px;color:#112b49}
+.workspace-chat-bubble::after{content:'';position:absolute;left:-5px;bottom:0;width:10px;height:9px;border-radius:0 0 9px 2px;background:var(--bubble-background);transform:skewX(-24deg);pointer-events:none}
+[data-mine=true]>.workspace-chat-bubble::after{left:auto;right:-5px;transform:scaleX(-1) skewX(-24deg)}
+.workspace-chat-bubble[data-can-delete]{-webkit-touch-callout:none}
+.workspace-chat-bubble[data-can-delete]:focus-visible{filter:brightness(.94)}
+@media (pointer:coarse){.workspace-chat-bubble[data-can-delete]{user-select:none;-webkit-user-select:none}}
 .workspace-chat-bubble strong{display:block;font-size:11px;text-align:start}
 .workspace-chat-messages time{flex:none;color:#6e747e;font:10px/1.25 system-ui,sans-serif;white-space:nowrap;font-variant-numeric:tabular-nums}
+.workspace-chat-bubble time{display:block;margin-block-start:3px;text-align:right}
 .workspace-chat-messages .workspace-chat-day{justify-content:center;margin-block:4px 2px}
-.workspace-chat-day time{border-radius:12px;padding:3px 9px;background:#f3f4f6;font-size:11px}
+.workspace-chat-day time{display:flex;gap:6px;border-radius:12px;padding:4px 10px;background:#f3f4f6;font-size:11px}
 .workspace-chat-messages p{margin:0;white-space:pre-wrap}
-.workspace-chat-file,.workspace-message-menu button{max-width:100%;overflow-wrap:anywhere;border:0;border-radius:6px;padding:4px 8px;background:#fff;color:#242832;font-size:12px}
-.workspace-message-menu summary{position:absolute;inset-block-start:1px;inset-inline-end:3px;display:grid;place-items:center;inline-size:25px;block-size:24px;list-style:none;cursor:pointer;font-size:17px;line-height:1}
-.workspace-message-menu summary::-webkit-details-marker{display:none}
-.workspace-message-menu button{margin-block-start:4px;white-space:normal}
+.workspace-chat-file{max-width:100%;overflow-wrap:anywhere;border:0;border-radius:6px;padding:4px 8px;background:#fff;color:#242832;font-size:12px}
 .workspace-chat .workspace-composer{display:grid;gap:4px;background:#fff;border:1px solid #e7e8ea;border-radius:22px;padding:8px}
 .workspace-chat .workspace-composer textarea{background:transparent;border-radius:12px;padding:6px 8px;max-height:132px;min-height:34px;overflow-y:auto;resize:none;font-size:16px;line-height:22px}
 .workspace-composer-actions{display:flex;align-items:center;gap:6px;min-width:0}
