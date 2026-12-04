@@ -16,35 +16,89 @@ function setupControlLogin() {
   const password = document.querySelector('#password');
   const passwordField = document.querySelector('#login-password-field');
   const invitation = new URLSearchParams(location.hash.slice(1));
-  const teamKey = invitation.get('team-key');
-  if (teamKey) {
+  if (invitation.has('team-key')) {
     email.value = invitation.get('email') ?? '';
     history.replaceState(null, '', location.pathname + location.search);
   }
 
-  password.addEventListener('input', () => normalizeControlDigits(password));
+  const pinSheet = document.createElement('dialog');
+  pinSheet.className = 'workspace-sheet team-pin-sheet';
+  pinSheet.setAttribute('aria-labelledby', 'team-pin-title');
+  pinSheet.innerHTML = `<form>
+    <header><h2 id="team-pin-title">رمز دخول الفريق</h2><button type="button" aria-label="إغلاق">×</button></header>
+    <label>الرقم السري<input name="teamCode" type="password" dir="ltr" inputmode="numeric" autocomplete="current-password" maxlength="5" pattern="[0-9]{5}" required></label>
+    <p role="alert" class="workspace-sheet-error"></p>
+    <button class="primary" type="submit">دخول</button>
+  </form>`;
+  document.body.append(pinSheet);
+  const pinForm = pinSheet.querySelector('form');
+  const pin = pinForm.elements.teamCode;
+  const pinSubmit = pinForm.querySelector('[type=submit]');
+  const pinError = pinForm.querySelector('[role=alert]');
+  let teamEmail;
 
+  pinSheet.querySelector('header button').onclick = () => pinSheet.close();
+  pinSheet.onclose = () => { pin.value = ''; };
+  pin.addEventListener('input', () => normalizeControlDigits(pin));
+  password.addEventListener('input', () => normalizeControlDigits(password));
   email.addEventListener('input', () => {
     passwordField.hidden = true;
     password.required = false;
     password.value = '';
   });
 
+  async function signIn(data) {
+    const origin = window.REPAY_DATAROOM_API_ORIGIN ?? window.REPAY_CONTROL_API_ORIGIN ?? '';
+    const response = await fetch(origin + '/api/dataroom/login', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data),
+    });
+    const session = await response.json();
+    if (!response.ok) throw Error(session.error || 'تعذر تسجيل الدخول');
+    return session;
+  }
+
+  function enterWorkspace(session) {
+    if (!session.token) throw Error('تعذر تسجيل الدخول');
+    sessionStorage.setItem('repay-control-session', session.token);
+    if (session.role === 'dataroom') location.replace('/dataroom/');
+    else if (session.role === 'team') location.replace('/#workspace');
+    else location.reload();
+  }
+
+  pinForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (pinSubmit.disabled) return;
+    pinSubmit.disabled = true;
+    pinError.textContent = '';
+    try {
+      const session = await signIn({email:teamEmail, teamCode:pin.value});
+      if (pinSheet.open) enterWorkspace(session);
+    } catch (error) {
+      pinError.textContent = error.message;
+    } finally {
+      pinSubmit.disabled = false;
+    }
+  });
+
   form.addEventListener('submit', async event => {
     event.preventDefault();
     const button = form.querySelector('button');
+    if (button.disabled) return;
     const status = document.querySelector('#login-error');
     button.disabled = true;
     status.textContent = '';
+    const enteredEmail = email.value.trim();
     try {
-      const origin = window.REPAY_DATAROOM_API_ORIGIN ?? window.REPAY_CONTROL_API_ORIGIN ?? '';
-      const response = await fetch(origin + '/api/dataroom/login', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({email: email.value.trim(), password: passwordField.hidden ? undefined : password.value, teamKey}),
-      });
-      const session = await response.json();
-      if (!response.ok) throw Error(session.error || 'تعذر تسجيل الدخول');
+      const session = await signIn({email:enteredEmail, password:passwordField.hidden ? undefined : password.value});
+      if (email.value.trim() !== enteredEmail) return;
+      if (session.requiresTeamCode) {
+        teamEmail = enteredEmail;
+        pin.value = '';
+        pinError.textContent = '';
+        pinSheet.showModal();
+        pin.focus();
+        return;
+      }
       if (session.requiresPassword) {
         passwordField.hidden = false;
         password.required = true;
@@ -52,10 +106,7 @@ function setupControlLogin() {
         return;
       }
       password.value = '';
-      sessionStorage.setItem('repay-control-session', session.token);
-      if (session.role === 'dataroom') location.replace('/dataroom/');
-      else if (session.role === 'team') location.replace('/#workspace');
-      else location.reload();
+      enterWorkspace(session);
     } catch (error) {
       status.textContent = error.message;
     } finally {
@@ -78,8 +129,6 @@ window.setupControlInvitations = api => {
 <label id="invite-phone-field" hidden>جوال الفريق للربط (اختياري)<input type="tel" name="phone" maxlength="32" dir="ltr" disabled></label>
 <button class="invite-submit">إضافة دعوة</button>
 </form>
-<details id="owner-avatar-settings" hidden><summary>ميموجي المالك</summary>
-<form id="owner-avatar-form"><label>رقم الجوال<input type="tel" name="phone" maxlength="32" dir="ltr" required></label><button type="submit">ربط الرقم</button><button type="button" data-unlink-owner hidden>إلغاء الربط</button></form></details>
 <p id="invite-status" role="status"></p><ul id="invite-list"></ul>
 </dialog>`;
   document.body.append(template.content);
@@ -117,10 +166,8 @@ window.setupControlInvitations = api => {
     }
     const request = ++inviteRequest;
     try {
-      const {invites, ownerPhoneLinked, serverTime} = await api('invites');
+      const {invites, serverTime} = await api('invites');
       if (!dialog.open || request !== inviteRequest) return;
-      $('owner-avatar-settings').hidden = ownerPhoneLinked === undefined;
-      $('owner-avatar-form').querySelector('[data-unlink-owner]').hidden = !ownerPhoneLinked;
       clearTimeout(expiryTimer);
       let nextExpiry = Infinity;
       const now = Date.parse(serverTime) || Date.now();
@@ -264,26 +311,24 @@ window.setupControlInvitations = api => {
         send.textContent = 'إرسال';
         const recipient = encodeURIComponent(invite.email).replace('%40', '@');
         const subject = encodeURIComponent('دعوة إلى ري باي');
-        const teamLink = invite.teamKey ? new URL('/', location.origin) : null;
-        if (teamLink) teamLink.hash = new URLSearchParams({'team-key': invite.teamKey, email: invite.email}).toString();
-        const message = teamLink ? 'افتح رابطك الخاص للدخول إلى مساحة فريق ري باي:\n' + teamLink.href : defaultMessage;
+        const message = invite.teamCode
+          ? 'ادخل إلى مساحة فريق ري باي بالبريد الإلكتروني ورقمك السري: ' + invite.teamCode + '\n\n' + new URL('/', location.origin).href
+          : defaultMessage;
         send.href = 'mailto:' + recipient + '?subject=' + subject + '&body=' + encodeURIComponent(message);
         send.onclick = () => { menu.open = false; };
         choices.append(edit, revoke, send);
-        if (teamLink) {
-          const copy = document.createElement('button');
-          copy.type = 'button';
-          copy.textContent = 'نسخ رابط الفريق';
-          copy.onclick = async () => {
-            try {
-              await navigator.clipboard.writeText(teamLink.href);
-              $('invite-status').textContent = 'تم نسخ الرابط الخاص لهذا العضو';
-            } catch {
-              $('invite-status').textContent = 'تعذر النسخ. استخدم خيار إرسال الدعوة.';
-            }
+        if (invite.teamCode) {
+          const copyCode = document.createElement('button');
+          copyCode.type = 'button';
+          copyCode.textContent = 'نسخ الرقم السري للفريق';
+          copyCode.onclick = async () => {
             menu.open = false;
+            try {
+              await navigator.clipboard.writeText(invite.teamCode);
+              $('invite-status').textContent = 'تم نسخ رمز الدخول لهذا العضو';
+            } catch { $('invite-status').textContent = 'تعذر النسخ. استخدم خيار إرسال الدعوة.'; }
           };
-          choices.append(copy);
+          choices.append(copyCode);
         }
         actions.append(select, duration, phone, save, unlink);
         row.append(actions);
@@ -301,20 +346,6 @@ window.setupControlInvitations = api => {
   }
 
   const creationForm = $('invite-form');
-  const ownerForm = $('owner-avatar-form');
-  const changeOwnerPhone = async phone => {
-    const controls = ownerForm.querySelectorAll('input,button');
-    controls.forEach(control => { control.disabled = true; });
-    try {
-      await api('owner-avatar', {phone});
-      ownerForm.reset();
-      $('invite-status').textContent = phone ? 'تم حفظ ربط الميموجي' : 'تم إلغاء ربط الميموجي';
-      await openInvites();
-    } catch (error) { $('invite-status').textContent = error.message; }
-    finally { controls.forEach(control => { control.disabled = false; }); }
-  };
-  ownerForm.onsubmit = event => { event.preventDefault(); void changeOwnerPhone(ownerForm.elements.phone.value.trim()); };
-  ownerForm.querySelector('[data-unlink-owner]').onclick = () => changeOwnerPhone('');
   const syncDurationField = () => {
     const permanent = creationForm.elements.role.value === 'team';
     $('invite-duration-field').hidden = permanent;
@@ -431,7 +462,7 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
       <table role="table" aria-label="المهام">
         <thead><tr>
           <th scope="col">المهمة</th><th scope="col">الحالة</th>
-          <th scope="col">المسؤول</th><th scope="col">تاريخ الاستحقاق</th><th scope="col">تاريخ الإكمال</th><th scope="col">الملاحظات</th>
+          <th scope="col">المسؤول</th><th scope="col">تاريخ الاستحقاق</th><th scope="col">تاريخ الإكمال</th><th scope="col">تواصل</th>
         </tr></thead>
         <tbody role="rowgroup"></tbody>
       </table>

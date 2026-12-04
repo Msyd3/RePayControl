@@ -124,12 +124,8 @@
 .invite-actions select{height:44px;padding:0 8px;border-radius:8px}
 #room-invites [hidden]{display:none!important}
 #invite-form #invite-phone-field{grid-column:1/-1}
-.invite-actions input,#owner-avatar-form input{min-width:0;height:44px;padding:0 10px;border-radius:8px}
+.invite-actions input{min-width:0;height:44px;padding:0 10px;border-radius:8px}
 .invite-actions input{flex:1 1 160px}
-#owner-avatar-settings{margin-block:8px}
-#owner-avatar-settings summary{cursor:pointer}
-#owner-avatar-form{display:flex;align-items:end;flex-wrap:wrap;gap:8px;margin-block:8px}
-#owner-avatar-form label{display:grid;gap:4px;flex:1 1 170px;min-width:0}
 .invite-menu{grid-area:1/1;position:relative}
 .invite-menu summary{display:grid;place-items:center;width:44px;height:44px;list-style:none;border-radius:8px;cursor:pointer;font:24px/1 Arial,sans-serif}
 .invite-menu summary::-webkit-details-marker{display:none}
@@ -186,16 +182,16 @@ html:has(.control-layout:not([hidden])){background:#fff}
 #workspace-status:empty,.workspace-sheet-error:empty{display:none}
 .workspace-table{overflow-x:auto;scrollbar-width:none;border:1px solid var(--border);border-inline-start:5px solid #4e8df0;border-radius:10px;background:white}
 .workspace-table::-webkit-scrollbar{display:none}
-.workspace-table table{width:100%;min-width:1150px;border-collapse:collapse;table-layout:fixed}
+.workspace-table table{width:100%;min-width:900px;border-collapse:collapse;table-layout:fixed}
 .workspace-table :is(th,td){height:56px;padding:0 12px;border-block-end:1px solid var(--border);border-inline-end:1px solid var(--border);text-align:start}
 .workspace-table :is(th,td):last-child{border-inline-end:0}
 .workspace-table th{height:40px;background:#f5f6f7;font-size:14px}
 .workspace-table tbody tr:last-child td:not(:last-child){border-inline-end:1px solid var(--border)}
 .workspace-table th:nth-child(2){width:10%}
-.workspace-table th:nth-child(3){width:24%}
-.workspace-table th:nth-child(4){width:13%}
-.workspace-table th:nth-child(5){width:13%}
-.workspace-table th:nth-child(6){width:20%}
+.workspace-table th:nth-child(3){width:16%}
+.workspace-table th:nth-child(4){width:16%}
+.workspace-table th:nth-child(5){width:14%}
+.workspace-table th:nth-child(6){width:12%}
 .workspace-task-title{display:flex;align-items:center;gap:10px;width:100%;padding:6px 0;background:none;border:0;text-align:start}
 .workspace-task-title bdi{overflow-wrap:anywhere;white-space:normal}
 .workspace-task-title:hover{text-decoration:underline}
@@ -267,8 +263,18 @@ html:has(.control-layout:not([hidden])){background:#fff}
 .workspace-table button.workspace-date{min-height:36px;border:0;border-radius:6px;background:transparent;color:inherit}
 .workspace-table button.workspace-date:hover,.workspace-table button.workspace-date:focus-visible{background:#edf0f4}
 .workspace-table .workspace-date[data-empty=true]{color:#6e747e}
-.workspace-date-sheet input{min-height:44px;font-size:16px;min-width:0}
-.workspace-date-field{position:relative}
+.workspace-date-sheet form{grid-template-columns:minmax(0,1fr)}
+.workspace-date-sheet input[type=date]{display:block;width:100%;max-width:100%;min-width:0;min-height:44px;margin:0;font-size:16px;-webkit-appearance:none;appearance:none}
+.workspace-date-sheet input[type=date]::-webkit-date-and-time-value{min-width:0;text-align:start}
+.workspace-date-field{position:relative;min-width:0}
+.team-pin-sheet [type=submit]{min-height:44px}
+.team-pin-sheet input{font-size:16px;letter-spacing:4px}
+@media(max-width:480px){
+ .workspace-table :is(th,td){padding-inline:8px}
+ .workspace-table table{min-width:820px}
+ .workspace-date-sheet h2{font-size:20px}
+ .workspace-date-sheet{padding:16px}
+}
 .workspace-date-field span{display:none;position:absolute;inset-inline-start:12px;inset-block-start:50%;transform:translateY(-50%);color:#65676a;pointer-events:none}
 .workspace-date-field input[data-empty=true]:not(:focus){color:transparent}
 .workspace-date-field input[data-empty=true]:not(:focus)::-webkit-datetime-edit{opacity:0}
@@ -278,7 +284,7 @@ html:has(.control-layout:not([hidden])){background:#fff}
 .workspace-date-sheet [data-clear-date]:disabled{opacity:.5}
 .workspace-table :is(select,input):disabled{opacity:1;cursor:default}
 .workspace-assignee-names{overflow-wrap:anywhere}
-.workspace-chat-button{border:0;border-radius:8px;padding:8px 10px;background:#edf0f4;text-align:start}
+.workspace-chat-button{border:0;border-radius:8px;padding:8px;background:#edf0f4;text-align:start;font-size:13px;white-space:normal}
 .workspace-chat-button[data-unread=true]::after{content:'';display:inline-block;inline-size:8px;block-size:8px;border-radius:50%;background:#d62e42;margin-inline-start:8px;vertical-align:middle}
 .workspace-chat{width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px)}
 .workspace-chat header{align-items:flex-start}
