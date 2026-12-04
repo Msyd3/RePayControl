@@ -288,8 +288,9 @@ html:has(.control-layout:not([hidden])){background:#fff}
 .workspace-chat-description:empty,.workspace-chat-status:empty{display:none}
 .workspace-chat-messages{display:grid;gap:10px;max-height:min(38dvh,360px);overflow:auto;padding:0 7px 2px;list-style:none;direction:ltr;scrollbar-width:none}
 .workspace-chat-messages::-webkit-scrollbar{display:none}
-.workspace-chat-messages li{display:flex;align-items:center;gap:7px;min-width:0}
-.workspace-chat-messages li[data-mine=true]{flex-direction:row-reverse}
+.workspace-chat-day-messages{display:grid;gap:10px;padding:0 0 2px;list-style:none}
+.workspace-chat-message{display:flex;align-items:center;gap:7px;min-width:0}
+.workspace-chat-message[data-mine=true]{flex-direction:row-reverse}
 .workspace-chat-bubble{--bubble-background:#eef0f2;position:relative;min-width:0;max-width:min(82%,390px);padding:8px 12px 6px;border-radius:18px 18px 18px 5px;background:var(--bubble-background);color:#26282d;overflow-wrap:anywhere;font-size:14px;text-align:start}
 [data-mine=true]>.workspace-chat-bubble{--bubble-background:#e5f1fc;border-radius:18px 18px 5px 18px;color:#112b49}
 .workspace-chat-bubble::after{content:'';position:absolute;left:-5px;bottom:0;width:10px;height:9px;border-radius:0 0 9px 2px;background:var(--bubble-background);transform:skewX(-24deg);pointer-events:none}
@@ -300,7 +301,7 @@ html:has(.control-layout:not([hidden])){background:#fff}
 .workspace-chat-bubble strong{display:block;font-size:11px;text-align:start}
 .workspace-chat-messages time{flex:none;color:#6e747e;font:10px/1.25 system-ui,sans-serif;white-space:nowrap;font-variant-numeric:tabular-nums}
 .workspace-chat-bubble time{display:block;margin-block-start:3px;text-align:right}
-.workspace-chat-messages .workspace-chat-day{justify-content:center;margin-block:4px 2px}
+.workspace-chat-day{position:sticky;inset-block-start:0;z-index:1;display:flex;justify-content:center;padding:4px 0 8px;pointer-events:none}
 .workspace-chat-day time{display:flex;gap:6px;border-radius:12px;padding:4px 10px;background:#f3f4f6;font-size:11px}
 .workspace-chat-messages p{margin:0;white-space:pre-wrap}
 .workspace-chat-file{max-width:100%;overflow-wrap:anywhere;border:0;border-radius:6px;padding:4px 8px;background:#fff;color:#242832;font-size:12px}
