@@ -80,13 +80,23 @@ window.setupControlInvitations = api => {
   const expiryFormat = new Intl.DateTimeFormat('en-GB', {numberingSystem: 'latn', timeZone: 'Asia/Riyadh', day: '2-digit', month: '2-digit', year: 'numeric'});
   const defaultMessage = 'مرحبًا،\n\nتمت دعوتك من قبل المدير للوصول إلى منصة OS من ري باي المالية . افتح الرابط وسجّل الدخول باستخدام البريد الإلكتروني اللي وصلتك عليه الدعوة\n\n' + new URL('/', location.origin).href + '';
   const statusLabels = {Invited: 'دعوة', Pending: 'انتظار', Accepted: 'قبول', Active: 'قبول', Expired: 'منتهي', Revoked: 'ملغاة'};
+  let expiryTimer;
+  $('room-invites').addEventListener('close', () => clearTimeout(expiryTimer));
 
   async function openInvites() {
     const dialog = $('room-invites');
     if (!dialog.open) dialog.showModal();
     try {
       const {invites} = await api('invites');
+      clearTimeout(expiryTimer);
+      let nextExpiry = Infinity;
+      const now = Date.now();
       const rows = invites.map(invite => {
+        const expiry = new Date(invite.expiresAt ?? NaN);
+        const expiresAt = expiry.getTime();
+        const revoked = invite.revokedAt || invite.status === 'Revoked';
+        const inviteState = revoked ? 'Revoked' : expiresAt <= now ? 'Expired' : invite.status;
+        if (!revoked && expiresAt > now) nextExpiry = Math.min(nextExpiry, expiresAt);
         const row = document.createElement('li');
         const identity = document.createElement('div');
         identity.className = 'invite-identity';
@@ -94,14 +104,13 @@ window.setupControlInvitations = api => {
         email.textContent = invite.email;
         const status = document.createElement('span');
         status.className = 'invite-badge';
-        status.dataset.status = invite.status;
-        status.textContent = statusLabels[invite.status] ?? invite.status;
+        status.dataset.status = inviteState;
+        status.textContent = statusLabels[inviteState] ?? inviteState;
         identity.append(email);
-        const expiry = new Date(invite.expiresAt);
         if (invite.expiresAt === null || Number.isFinite(expiry.getTime())) {
           const expiryLabel = document.createElement('span');
           expiryLabel.className = 'invite-expiry';
-          expiryLabel.textContent = invite.expiresAt === null ? 'بدون مدة محددة' : 'ينتهي ' + expiryFormat.format(expiry);
+          expiryLabel.textContent = invite.expiresAt === null ? 'بدون مدة محددة' : (inviteState === 'Expired' ? 'انتهى ' : 'ينتهي ') + expiryFormat.format(expiry);
           identity.append(expiryLabel);
         }
         const heading = document.createElement('div');
@@ -112,7 +121,7 @@ window.setupControlInvitations = api => {
         heading.append(identity, role, status);
         row.append(heading);
 
-        if (invite.editable === false || ['Expired', 'Revoked'].includes(invite.status)) return row;
+        if (invite.editable === false || ['Expired', 'Revoked'].includes(inviteState)) return row;
 
         const actions = document.createElement('div');
         actions.className = 'invite-actions';
@@ -221,6 +230,9 @@ window.setupControlInvitations = api => {
         rows.push(empty);
       }
       $('invite-list').replaceChildren(...rows);
+      if (dialog.open && Number.isFinite(nextExpiry)) expiryTimer = setTimeout(() => {
+        if (dialog.open) void openInvites();
+      }, Math.min(2_147_483_647, Math.max(0, nextExpiry - Date.now())));
     } catch (error) {
       $('invite-status').textContent = error.message;
     }
@@ -307,7 +319,7 @@ document.addEventListener('click', event => {
     if (event.clientX < bounds.left || event.clientX > bounds.right ||
         event.clientY < bounds.top || event.clientY > bounds.bottom) target.close();
   }
-  document.querySelectorAll('.file-menu[open], .invite-menu[open], .workspace-assignee[open]').forEach(menu => {
+  document.querySelectorAll('.file-menu[open], .invite-menu[open], .workspace-assignee[open], .workspace-message-menu[open]').forEach(menu => {
     if (!menu.contains(target)) menu.open = false;
   });
 });
@@ -355,15 +367,29 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
         </div>
       </form>
     </dialog>
+    <dialog class="workspace-sheet workspace-date-sheet" aria-labelledby="workspace-date-title">
+      <form>
+        <header><h2 id="workspace-date-title"></h2><button type="button" aria-label="إغلاق">×</button></header>
+        <input type="date" name="date" dir="ltr" aria-labelledby="workspace-date-title">
+        <p class="workspace-sheet-error" role="alert" hidden></p>
+        <div class="workspace-sheet-actions">
+          <button type="submit" class="primary">حفظ</button><button type="button" data-clear-date>مسح التاريخ</button>
+        </div>
+      </form>
+    </dialog>
     <dialog class="workspace-sheet workspace-chat" aria-labelledby="workspace-chat-title">
       <header><h2 id="workspace-chat-title"></h2><button type="button" aria-label="إغلاق">×</button></header>
       <p class="workspace-chat-description"></p>
       <ol class="workspace-chat-messages" aria-label="رسائل المهمة"></ol>
       <p role="status" class="workspace-chat-status"></p>
-      <form>
-        <label>الرسالة<textarea name="message" maxlength="3000" rows="2"></textarea></label>
-        <label>إرفاق ملف<input type="file" name="attachment"></label>
-        <button class="primary" type="submit">إرسال</button>
+      <form class="workspace-composer">
+        <textarea name="message" maxlength="3000" rows="1" placeholder="اكتب رسالة" aria-label="الرسالة"></textarea>
+        <div class="workspace-composer-actions">
+          <input type="file" name="attachment" hidden>
+          <button type="button" data-attach aria-label="إرفاق ملف">+</button>
+          <button type="button" data-remove-attachment hidden></button>
+          <button type="submit" aria-label="إرسال">↑</button>
+        </div>
       </form>
     </dialog>`;
   layout.append(board);
@@ -377,6 +403,11 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
   const submit = form.querySelector('[type=submit]');
   const sheetError = find('.workspace-sheet-error');
   const taskChat = find('#workspace-task-chat');
+  const dateSheet = find('.workspace-date-sheet');
+  const dateForm = dateSheet.querySelector('form');
+  const dateInput = dateForm.elements.date;
+  const clearDate = dateForm.querySelector('[data-clear-date]');
+  const dateError = dateForm.querySelector('[role=alert]');
   add.hidden = teamOnly;
   const statuses = {todo: 'Not started', progress: 'In progress', done: 'Done', blocked: 'Hold'};
   const dateInRiyadh = new Intl.DateTimeFormat('en-CA', {
@@ -398,6 +429,7 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
   let revision = 0;
   let snapshot;
   let refreshTimer;
+  let editDate;
   const currentLink = layout.querySelector('[aria-current="page"]');
   const pageTitle = document.title;
   const report = message => { status.textContent = message; };
@@ -457,6 +489,63 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
       }
     };
   }
+
+  function taskDate(task, field, label, update) {
+    const fieldValue = () => task[field] ?? '';
+    const control = document.createElement(teamOnly ? 'span' : 'button');
+    control.className = 'workspace-date';
+    control.dir = 'ltr';
+    const paint = () => {
+      const value = fieldValue();
+      control.textContent = value ? value.split('-').reverse().join('/') : '';
+      control.dataset.empty = String(!value);
+      control.setAttribute('aria-label', `${label} ${task.title}${value ? ' ' + control.textContent : ''}`);
+    };
+    if (!teamOnly) {
+      control.type = 'button';
+      control.onclick = () => {
+        if (busy || pending.size) return;
+        dateSheet.querySelector('h2').textContent = label;
+        dateInput.value = fieldValue();
+        clearDate.disabled = !fieldValue();
+        dateError.hidden = true;
+        editDate = async value => {
+          if (value === fieldValue()) { dateSheet.close(); return; }
+          revision++;
+          const {task: saved} = await api('workspace', {action:'edit', id:task.id, field, value});
+          snapshot = undefined;
+          task[field] = saved[field];
+          paint();
+          update();
+          updateSummary();
+          report('تم الحفظ');
+          dateSheet.close();
+        };
+        dateSheet.showModal();
+      };
+    }
+    paint();
+    return control;
+  }
+
+  async function saveTaskDate(value) {
+    if (!editDate || busy) return;
+    busy = true;
+    const controls = [...dateForm.querySelectorAll('button,input')];
+    const disabled = controls.map(control => control.disabled);
+    controls.forEach(control => { control.disabled = true; });
+    dateError.hidden = true;
+    try { await editDate(value); }
+    catch (error) { dateError.textContent = error.message; dateError.hidden = false; }
+    finally {
+      controls.forEach((control, index) => { control.disabled = disabled[index]; });
+      busy = false;
+    }
+  }
+  dateForm.onsubmit = event => { event.preventDefault(); void saveTaskDate(dateInput.value); };
+  clearDate.onclick = () => saveTaskDate('');
+  dateSheet.querySelector('header button').onclick = () => dateSheet.close();
+  dateSheet.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
 
   function sortTaskRows() {
     const sorted = Array.from(rows.rows).sort((first, second) => {
@@ -570,10 +659,6 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
         cell.append(...trigger.childNodes);
       } else row.insertCell().append(assignee);
 
-      const due = document.createElement('input');
-      due.type = 'date';
-      due.dir = 'ltr';
-      due.setAttribute('aria-label', 'تاريخ استحقاق ' + task.title);
       const dueField = document.createElement('div');
       dueField.className = 'workspace-due';
       const overdue = document.createElement('span');
@@ -582,42 +667,35 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
       overdue.setAttribute('aria-label', 'متأخرة عن تاريخ الاستحقاق');
       overdue.title = 'متأخرة عن تاريخ الاستحقاق';
       overdue.textContent = '!';
-      dueField.append(due, overdue);
       row.insertCell().append(dueField);
 
-      const completion = document.createElement('input');
-      completion.type = 'date';
-      completion.dir = 'ltr';
-      completion.setAttribute('aria-label', 'تاريخ إكمال ' + task.title);
       const priorCompletion = task.completedAt ?? '';
       if (!/^\d{4}-\d{2}-\d{2}$/.test(priorCompletion)) {
         const parsed = Date.parse(priorCompletion);
         task.completedAt = Number.isFinite(parsed) ? dateKey(new Date(parsed)) : '';
       }
-      row.insertCell().append(completion);
       const updateDates = () => {
         row.dataset.state = task.status;
         row.dataset.sortDate = task.status === 'done' ? task.completedAt || '' : task.due || '9999-12-31';
         const comparison = task.completedAt || (task.status !== 'done' ? dateKey(new Date()) : '');
         overdue.hidden = !(task.due && comparison && task.due < comparison);
-        due.dataset.empty = String(!task.due);
-        completion.dataset.empty = String(!task.completedAt);
       };
       const updateOrder = () => {
         updateDates();
         sortTaskRows();
       };
+      dueField.append(taskDate(task, 'due', 'تاريخ الاستحقاق', updateOrder), overdue);
+      row.insertCell().append(taskDate(task, 'completedAt', 'تاريخ الإكمال', updateOrder));
       bindEdit(state, task, 'status', updateOrder);
-      bindEdit(due, task, 'due', updateOrder);
-      bindEdit(completion, task, 'completedAt', updateOrder);
       updateDates();
 
-      if (teamOnly) for (const control of [state, due, completion]) control.disabled = true;
+      state.disabled = teamOnly;
       const note = document.createElement('button');
       note.type = 'button';
       note.className = 'workspace-chat-button';
       note.textContent = 'فتح المحادثة';
-      note.setAttribute('aria-label', 'محادثة ' + task.title);
+      note.dataset.chatTask = task.id;
+      paintUnread(note, task);
       note.onclick = () => openChat(task);
       row.insertCell().append(note);
       row.setAttribute('role', 'row');
@@ -630,15 +708,35 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
   const chatList = chat.querySelector('ol');
   const chatStatus = chat.querySelector('[role=status]');
   const chatForm = chat.querySelector('form');
-  const chatSubmit = chatForm.querySelector('button');
-  const chatDate = new Intl.DateTimeFormat('ar-SA', {
-    calendar:'gregory', timeZone:'Asia/Riyadh', dateStyle:'short', timeStyle:'short',
+  const chatSubmit = chatForm.querySelector('[type=submit]');
+  const messageInput = chatForm.elements.message;
+  const attachmentInput = chatForm.elements.attachment;
+  const removeAttachment = chatForm.querySelector('[data-remove-attachment]');
+  const chatDate = new Intl.DateTimeFormat('en-GB', {
+    numberingSystem:'latn', timeZone:'Asia/Riyadh', dateStyle:'short', timeStyle:'short',
   });
   let conversation;
   let chatTimer;
   let chatLoading = false;
   let chatSnapshot;
+  let chatReadThrough = '';
   const chatRoute = task => 'workspace-chat?task=' + encodeURIComponent(task.id);
+
+  function paintUnread(button, task) {
+    button.dataset.unread = String(Boolean(task.unread));
+    button.setAttribute('aria-label', 'محادثة ' + task.title + (task.unread ? '، رسالة جديدة' : ''));
+  }
+
+  function updateComposer() {
+    messageInput.style.height = 'auto';
+    messageInput.style.height = messageInput.scrollHeight + 'px';
+    const file = attachmentInput.files[0];
+    removeAttachment.hidden = !file;
+    removeAttachment.textContent = file ? '× ' + file.name : '';
+  }
+  messageInput.oninput = attachmentInput.onchange = updateComposer;
+  chatForm.querySelector('[data-attach]').onclick = () => attachmentInput.click();
+  removeAttachment.onclick = () => { attachmentInput.value = ''; updateComposer(); };
 
   async function downloadChatFile(task, file, button) {
     button.disabled = true;
@@ -659,46 +757,86 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
 
   async function refreshChat() {
     const task = conversation;
-    if (!task || !chat.open || chatLoading || chatSubmit.disabled) return;
+    if (!task || !chat.open || document.hidden || chatLoading || chatSubmit.disabled) return;
     chatLoading = true;
     try {
       const data = await api(chatRoute(task));
       if (conversation !== task || !chat.open) return;
-      const snapshot = JSON.stringify(data);
-      if (snapshot === chatSnapshot) return;
-      chatSnapshot = snapshot;
+      const nextSnapshot = JSON.stringify([data.messages, data.legacyNote]);
       const messages = data.legacyNote ? [{author:'ملاحظة سابقة', text:data.legacyNote}, ...data.messages] : data.messages;
-      chatList.replaceChildren(...messages.map(message => {
-        const item = document.createElement('li');
-        const author = document.createElement('strong');
-        author.textContent = message.author;
-        item.append(author);
-        if (message.at) {
-          const stamp = document.createElement('time');
-          stamp.dateTime = message.at;
-          stamp.textContent = chatDate.format(new Date(message.at));
-          item.append(stamp);
-        }
-        if (message.text) {
-          const body = document.createElement('p');
-          body.textContent = message.text;
-          item.append(body);
-        }
-        if (message.file) {
-          const file = document.createElement('button');
-          file.type = 'button';
-          file.textContent = message.file.name;
-          file.onclick = () => downloadChatFile(task, message.file, file);
-          item.append(file);
-        }
-        return item;
-      }));
-      chatStatus.textContent = messages.length ? '' : 'ما فيه رسائل للحين';
-      chatList.scrollTop = chatList.scrollHeight;
+      if (nextSnapshot !== chatSnapshot) {
+        const atEnd = chatList.scrollHeight - chatList.scrollTop - chatList.clientHeight < 40;
+        const oldScroll = chatList.scrollTop;
+        chatSnapshot = nextSnapshot;
+        chatList.replaceChildren(...messages.map(message => {
+          const item = document.createElement('li');
+          item.dataset.mine = String(Boolean(message.mine));
+          const bubble = document.createElement('div');
+          bubble.className = 'workspace-chat-bubble';
+          item.append(bubble);
+          const author = document.createElement('strong');
+          author.dir = 'auto';
+          author.textContent = message.author;
+          if (!message.mine) bubble.append(author);
+          if (message.canDelete) {
+            const menu = document.createElement('details');
+            menu.className = 'workspace-message-menu';
+            const trigger = document.createElement('summary');
+            trigger.textContent = '⋯';
+            trigger.setAttribute('aria-label', 'خيارات الرسالة');
+            const removeMessage = document.createElement('button');
+            removeMessage.type = 'button';
+            removeMessage.textContent = 'حذف الرسالة';
+            removeMessage.onclick = async () => {
+              menu.open = false;
+              if (!await window.confirmControlAction('حذف هذه الرسالة من المحادثة؟') || conversation !== task) return;
+              try {
+                await api(chatRoute(task), {action:'delete', id:message.id});
+                void refreshChat();
+              } catch (error) { if (conversation === task) chatStatus.textContent = error.message; }
+            };
+            menu.append(trigger, removeMessage);
+            bubble.append(menu);
+          }
+          if (message.at) {
+            const stamp = document.createElement('time');
+            stamp.dateTime = message.at;
+            stamp.dir = 'ltr';
+            stamp.textContent = chatDate.format(new Date(message.at));
+            item.append(stamp);
+          }
+          if (message.text) {
+            const body = document.createElement('p');
+            body.dir = 'auto';
+            body.textContent = message.text;
+            bubble.append(body);
+          }
+          if (message.file) {
+            const file = document.createElement('button');
+            file.type = 'button';
+            file.className = 'workspace-chat-file';
+            file.textContent = message.file.name;
+            file.onclick = () => downloadChatFile(task, message.file, file);
+            bubble.append(file);
+          }
+          return item;
+        }));
+        chatStatus.textContent = messages.length ? '' : 'ما فيه رسائل للحين';
+        chatList.scrollTop = atEnd ? chatList.scrollHeight : oldScroll;
+      }
+      const latest = data.messages.at(-1);
+      if (!document.hidden && latest && latest.at > data.readThrough && latest.at > chatReadThrough) {
+        await api(chatRoute(task), {action:'read', id:latest.id});
+        if (conversation === task && chat.open) chatReadThrough = latest.at;
+      }
+      if (conversation === task && chat.open && !document.hidden && task.unread) {
+        task.unread = false;
+        const button = rows.querySelector('[data-chat-task="' + CSS.escape(task.id) + '"]');
+        if (button) paintUnread(button, task);
+      }
     } catch (error) {
       if (conversation === task) {
         chatSnapshot = undefined;
-        chatList.replaceChildren();
         chatStatus.textContent = error.message;
       }
     } finally {
@@ -709,12 +847,14 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
   function openChat(task) {
     conversation = task;
     chatSnapshot = undefined;
+    chatReadThrough = '';
     chatList.replaceChildren();
     chatForm.reset();
     chatStatus.textContent = 'جارٍ تحميل المحادثة…';
     find('#workspace-chat-title').textContent = task.title;
     find('.workspace-chat-description').textContent = task.description ?? '';
     chat.showModal();
+    updateComposer();
     void refreshChat();
     chatTimer = setInterval(refreshChat, 5000);
   }
@@ -728,6 +868,7 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
   chat.addEventListener('close', () => {
     clearInterval(chatTimer);
     conversation = null;
+    void loadTasks();
   });
   chatForm.onsubmit = async event => {
     event.preventDefault();
@@ -752,6 +893,7 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
       await api(chatRoute(task), {text, file:attachment});
       if (conversation === task) {
         chatForm.reset();
+        updateComposer();
         chatStatus.textContent = '';
       }
     } catch (error) {
@@ -762,7 +904,7 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
     if (conversation === task) void refreshChat();
   };
 
-  const canRefresh = () => !busy && !pending.size && !sheet.open && !chat.open &&
+  const canRefresh = () => !busy && !pending.size && !sheet.open && !dateSheet.open && !chat.open &&
     !rows.querySelector('input:focus,select:focus,textarea:focus,details[open]');
 
   async function loadTasks() {
@@ -952,7 +1094,7 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
       sync();
     });
   }
-  document.addEventListener('visibilitychange', loadTasks);
+  document.addEventListener('visibilitychange', () => { void loadTasks(); void refreshChat(); });
   window.addEventListener('popstate', sync);
   window.addEventListener('hashchange', sync);
   sync();

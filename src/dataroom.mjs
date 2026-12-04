@@ -115,11 +115,21 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
  const err=(status,message)=>Object.assign(new Error(message),{status});
  const key=()=>createHash('sha256').update(env.DATAROOM_ENCRYPTION_KEY).digest();
  const assigned=task=>task.assignees??(task.assignee?[task.assignee]:[]);
- const teamPeople=db=>Object.values(db.invites)
-  .filter(invite=>invite.role==='team'&&isActiveInvite(invite))
-  .map(invite=>({id:invite.email,name:db.acceptances[invite.email]?.name||invite.email}));
+ const teamPeople=db=>[ADMIN,...Object.values(db.invites)
+  .filter(invite=>invite.email!==ADMIN&&invite.role==='team'&&isActiveInvite(invite))
+  .map(invite=>invite.email)]
+  .map(email=>({id:email,name:db.acceptances[email]?.name||(email===ADMIN?'محمد السيد':email)}));
  const teamKey=invite=>createHmac('sha256',key()).update('workspace-team:'+invite.email+':'+(invite.teamAccessId??invite.createdAt)).digest('hex');
  const needsNda=(role,accepted)=>!isAdmin(role)&&role!=='team'&&accepted?.version!==VERSION;
+ const messageOwned=(message,user)=>message.authorEmail===user.email||(!message.authorEmail&&message.author===user.email);
+ const readKey=user=>createHash('sha256').update(user.email).digest('hex');
+ const readThrough=(db,taskId,user)=>db.workspaceReads?.[taskId]?.[readKey(user)]??'';
+ function presentMessage(message,db,user){
+  const {authorEmail,...publicMessage}=message;
+  const own=messageOwned(message,user);
+  const legacyName=db.acceptances[user.email]?.name;
+  return {...publicMessage,mine:own||(!authorEmail&&Boolean(legacyName)&&message.author===legacyName),canDelete:own||isAdmin(user.role)};
+ }
  function accessibleTask(db,user,id){
   if(roleFor(db,user.email)!==user.role)throw err(403,'انتهت أو ألغيت صلاحية الوصول');
   const task=db.workspaceTasks?.find(item=>item.id===id);
@@ -240,9 +250,37 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
     res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(file.name),'Cache-Control':'no-store'});
     return res.end(bytes);
    }
-   if(route==='workspace-chat'&&req.method==='GET')return json(res,200,{messages,legacyNote:task.notes??''});
+   if(route==='workspace-chat'&&req.method==='GET')return json(res,200,{
+    messages:messages.map(message=>presentMessage(message,currentDb,s)),legacyNote:task.notes??'',
+    readThrough:readThrough(currentDb,task.id,s),
+   });
    if(route!=='workspace-chat'||req.method!=='POST')throw err(405,'طريقة الطلب غير مدعومة');
    const input=await body(req,14*1024*1024);
+   if(input?.action==='read'||input?.action==='delete'){
+    const fileId=await mutate(db=>{
+     accessibleTask(db,s,task.id);
+     const thread=db.workspaceMessages?.[task.id]??[];
+     const index=thread.findIndex(message=>message.id===input.id);
+     if(index<0)throw err(404,'الرسالة غير موجودة');
+     const message=thread[index];
+     if(input.action==='read'){
+      if(message.at>readThrough(db,task.id,s)){
+       db.workspaceReads??={};
+       const readers=db.workspaceReads[task.id]??={};
+       readers[readKey(s)]=message.at;
+      }
+      return;
+     }
+     if(!messageOwned(message,s)&&!admin)throw err(403,'لا يمكنك حذف هذه الرسالة');
+     thread.splice(index,1);
+     return message.file?.id;
+    });
+    if(fileId){
+     try{await storage('files/'+fileId+'.bin','DELETE');}
+     catch{console.warn('Workspace attachment cleanup failed');}
+    }
+    return json(res,200,{ok:true});
+   }
    if(!input||typeof input.text!=='string'||input.text.length>3000)throw err(400,'نص الرسالة غير صالح');
    const text=input.text.trim();
    let attachment;
@@ -260,10 +298,12 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
     const thread=db.workspaceMessages[task.id]??=[];
     if(thread.length>=500)throw err(409,'بلغت المحادثة الحد الأقصى للرسائل');
     if(attachment)await storage('files/'+attachment.file.id+'.bin','PUT',seal(attachment.bytes));
-    const message={id:randomBytes(16).toString('hex'),author:db.acceptances[s.email]?.name||s.email,
-     at:new Date().toISOString(),text,...(attachment?{file:attachment.file}:{})};
+    const latest=Math.max(db.workspaceMessageClock??0,Date.parse(thread.at(-1)?.at)||0);
+    db.workspaceMessageClock=Math.max(Date.now(),latest+1);
+    const message={id:randomBytes(16).toString('hex'),author:db.acceptances[s.email]?.name||s.email,authorEmail:s.email,
+     at:new Date(db.workspaceMessageClock).toISOString(),text,...(attachment?{file:attachment.file}:{})};
     thread.push(message);
-    return message;
+    return presentMessage(message,db,s);
    });
    return json(res,201,{message:result});
   }
@@ -272,7 +312,9 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
    if(req.method==='GET'){
     const tasks=(currentDb.workspaceTasks??[]).filter(task=>admin||assigned(task).includes(s.email));
     const ids=new Set(tasks.flatMap(assigned));
-    return json(res,200,{tasks,people:teamPeople(currentDb).filter(person=>admin||ids.has(person.id))});
+    return json(res,200,{tasks:tasks.map(task=>({...task,unread:(currentDb.workspaceMessages?.[task.id]??[])
+     .some(message=>!messageOwned(message,s)&&message.at>readThrough(currentDb,task.id,s))})),
+     people:teamPeople(currentDb).filter(person=>admin||ids.has(person.id))});
    }
    if(!admin)throw err(403,'المدير فقط يمكنه تعديل المهام');
    if(req.method!=='POST')return json(res,405,{error:'طريقة الطلب غير مدعومة'});
@@ -301,6 +343,7 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
      for(const id of ids){
       for(const message of db.workspaceMessages?.[id]??[])if(message.file)removedFiles.push(message.file.id);
       if(db.workspaceMessages)delete db.workspaceMessages[id];
+      if(db.workspaceReads)delete db.workspaceReads[id];
      }
      return null;
     }
