@@ -134,7 +134,9 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
   if(phoneKey)db.teamAvatarPhones[email]=phoneKey;
   else delete db.teamAvatarPhones[email];
  }
- const teamKey=invite=>createHmac('sha256',key()).update('workspace-team:'+invite.email+':'+(invite.teamAccessId??invite.createdAt)).digest('hex');
+ const teamCredential=(invite,scope)=>createHmac('sha256',key()).update(scope+':'+invite.email+':'+(invite.teamAccessId??invite.createdAt)).digest();
+ const teamKey=invite=>teamCredential(invite,'workspace-team').toString('hex');
+ const teamCode=invite=>String(teamCredential(invite,'workspace-team-code').readBigUInt64BE()%10_000_000_000n).padStart(10,'0');
  const needsNda=(role,accepted)=>!isAdmin(role)&&role!=='team'&&accepted?.version!==VERSION;
  const messageOwned=(message,user)=>message.authorEmail===user.email||(!message.authorEmail&&message.author===user.email);
  const readKey=user=>createHash('sha256').update(user.email).digest('hex');
@@ -234,9 +236,15 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
     }
     const invite=db.invites[email];
     if(role==='team'){
+     if(!data.teamKey&&data.teamCode===undefined)return {requiresTeamCode:true};
+     const attemptKey='team-login:'+remote+':'+email;
+     throttle(attemptKey,8,900000);
      const supplied=typeof data.teamKey==='string'&&/^[a-f0-9]{64}$/.test(data.teamKey)?data.teamKey:'';
-     if(!supplied||!timingSafeEqual(Buffer.from(supplied),Buffer.from(teamKey(invite))))
-      throw err(403,'افتح رابط دعوة الفريق المرسل إلى بريدك');
+     const code=typeof data.teamCode==='string'&&data.teamCode.length<=24?normalizeDigits(data.teamCode).replace(/[\s-]/g,''):'';
+     const validLink=supplied&&timingSafeEqual(Buffer.from(supplied),Buffer.from(teamKey(invite)));
+     const validCode=/^\d{10}$/.test(code)&&timingSafeEqual(Buffer.from(code),Buffer.from(teamCode(invite)));
+     if(!validLink&&!validCode)throw err(403,'رمز دخول الفريق غير صحيح');
+     limits.delete(attemptKey);
     }
     if(invite){
      invite.firstLoginAt??=new Date().toISOString();
@@ -244,7 +252,7 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
     }
     return {role,accepted:db.acceptances[email]};
    });
-   if(access.requiresPassword)return json(res,200,access);
+   if(access.requiresPassword||access.requiresTeamCode)return json(res,200,access);
    const {role,accepted}=access;
    for(const [token,session] of sessions)if(session.exp<Date.now())sessions.delete(token);
    const token=randomBytes(32).toString('hex');
@@ -502,7 +510,7 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
    const invites=Object.values(db.invites).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))
     .map(({teamAccessId,...invite})=>({...invite,status:inviteStatus(invite),editable:invite.email!==s.email,
       phoneLinked:invite.role==='team'&&Boolean(db.teamAvatarPhones?.[invite.email]),
-      ...(invite.role==='team'&&isActiveInvite(invite)?{teamKey:teamKey({...invite,teamAccessId})}:{})}));
+      ...(invite.role==='team'&&isActiveInvite(invite)?{teamKey:teamKey({...invite,teamAccessId}),teamCode:teamCode({...invite,teamAccessId})}:{})}));
    return json(res,200,{invites,serverTime:new Date().toISOString(),...(s.role==='owner'?{ownerPhoneLinked:Boolean(db.teamAvatarPhones?.[s.email])}:{})});
   }
   if(route==='owner-avatar'&&req.method==='POST'){

@@ -119,9 +119,15 @@ for (const storageMode of ['shared', 'dedicated', 'attached']) test(storageMode 
  const teamInvite=await call('invite',{email:'team@example.com',role:'team'},newAdmin.token);
  assert.equal(teamInvite.status,200);
  assert.equal(teamInvite.body.invite.expiresAt,null);
- assert.equal((await call('login',{email:'team@example.com'})).status,403);
- const link=(await inviteFor('team@example.com',newAdmin.token)).teamKey;
+ assert.deepEqual((await call('login',{email:'team@example.com'})).body,{requiresTeamCode:true});
+ const {teamKey:link,teamCode}=await inviteFor('team@example.com',newAdmin.token);
  assert.match(link,/^[a-f0-9]{64}$/);
+ assert.match(teamCode,/^\d{10}$/);
+ assert.equal((await call('login',{email:'team@example.com',teamCode:'incorrect'})).status,403);
+ const arabicCode=teamCode.replace(/\d/g,digit=>'٠١٢٣٤٥٦٧٨٩'[Number(digit)]);
+ const direct=(await call('login',{email:'team@example.com',teamCode:arabicCode})).body;
+ assert.equal(direct.role,'team');
+ assert.ok(direct.token);
  const team=(await call('login',{email:'team@example.com',teamKey:link})).body;
  assert.equal(team.needsNda,false);
  assert.equal(await handle.controlAccess({headers:{authorization:'Bearer '+team.token}}),'team');
@@ -182,6 +188,7 @@ for (const storageMode of ['shared', 'dedicated', 'attached']) test(storageMode 
  assert.equal((await call(attachment,undefined,team.token)).status,404);
  assert.equal((await call('edit-invite',{email:'team@example.com',role:'viewer'},newAdmin.token)).status,400);
  assert.equal((await call('revoke',{email:'team@example.com'},newAdmin.token)).status,200);
+ assert.equal((await call('login',{email:'team@example.com',teamCode})).status,403);
  assert.equal(await handle.controlAccess({headers:{authorization:'Bearer '+team.token}}),null);
  await call('invite',{email:'viewer@example.com',role:'viewer',days:7},newAdmin.token);
  const viewer=await login('viewer@example.com');
