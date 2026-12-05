@@ -53,7 +53,7 @@ export function createApp({env=process.env,store,fetcher=fetch,journal=null}={})
     const snapshot=await readUsers();
     if(snapshot.state!=='connected')return new Map();
     return new Map(snapshot.users.filter(user=>keys.has(user.phoneAvatarKey)).map(user=>[
-      user.phoneAvatarKey,store.avatar(user.waitlistNumber)??user.avatarId,
+      user.phoneAvatarKey,{name:user.name,avatarId:store.avatar(user.waitlistNumber)??user.avatarId},
     ]));
   });
   const readMeasurement=backedReport('measurement',readGoogle,()=>true);

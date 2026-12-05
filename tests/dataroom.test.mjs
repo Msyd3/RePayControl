@@ -9,7 +9,7 @@ for (const storageMode of ['shared', 'dedicated', 'attached']) test(storageMode 
  env.POC_ANALYTICS_PASSWORD='test-avatar-secret';
  const lookupKey=createHmac('sha256',env.POC_ANALYTICS_PASSWORD).update('repay-avatar-phone:966512345678').digest('hex');
  let linkedAvatar='remoji-09';
- const lookupAvatars=async keys=>keys.has(lookupKey)?new Map([[lookupKey,linkedAvatar]]):new Map();
+ const lookupAvatars=async keys=>keys.has(lookupKey)?new Map([[lookupKey,{name:'عضو مرتبط',avatarId:linkedAvatar}]]):new Map();
  if(storageMode==='attached'){
   delete env.TAROUT_ACCESS_KEY;
   delete env.TAROUT_SECRET_KEY;
@@ -158,6 +158,7 @@ for (const storageMode of ['shared', 'dedicated', 'attached']) test(storageMode 
  assert.equal((await call('edit-invite',{email:'team@example.com',role:'team',phone:'123'},newAdmin.token)).status,400);
  assert.equal((await call('edit-invite',{email:'team@example.com',role:'team',phone:'٠٥١٢٣٤٥٦٧٨'},newAdmin.token)).status,200);
  assert.equal((await people(team.token))[0].avatarId,'remoji-09');
+ assert.equal((await people(team.token))[0].name,'عضو مرتبط');
  linkedAvatar='remoji-10';
  assert.equal((await people(team.token))[0].avatarId,'remoji-10');
  assert.equal((await inviteFor('team@example.com',newAdmin.token)).phoneLinked,true);
@@ -180,6 +181,10 @@ for (const storageMode of ['shared', 'dedicated', 'attached']) test(storageMode 
  assert.equal((await call(attachment,undefined,again.token)).status,404);
  assert.equal((await call(attachment,undefined,team.token)).body.toString(),'fixture');
  const teamMessage=message.body.message;
+ assert.equal(teamMessage.author,'عضو الفريق');
+ assert.equal((await call('edit-invite',{email:teamEmail,role:'team',displayName:'أحمد سالم'},newAdmin.token)).status,200);
+ assert.equal((await call(chatRoute,undefined,newAdmin.token)).body.messages[0].author,'أحمد سالم');
+
  assert.equal(teamMessage.mine,true);
  assert.equal('authorEmail' in teamMessage,false);
  assert.equal((await call('workspace',undefined,newAdmin.token)).body.tasks[0].unread,true);
