@@ -133,6 +133,7 @@ window.setupControlInvitations = api => {
 <label>البريد الإلكتروني <input name="email" type="email" dir="ltr" required></label>
 <label>الصلاحية <select name="role"><option value="dataroom">البيانات</option><option value="viewer">متصفح</option><option value="team">فريق</option><option value="admin">مدير</option></select></label>
 <label id="invite-duration-field">مدة الوصول <select name="days"><option value="7">7 أيام</option><option value="14">14 يومًا</option><option value="30">30 يومًا</option></select></label>
+<label id="invite-name-field" hidden>اسم عضو الفريق (اختياري)<input name="displayName" maxlength="80" dir="auto" disabled></label>
 <label id="invite-phone-field" hidden>جوال الفريق للربط (اختياري)<input type="tel" name="phone" maxlength="32" dir="ltr" disabled></label>
 <button class="invite-submit">إضافة دعوة</button>
 </form>
@@ -264,6 +265,12 @@ window.setupControlInvitations = api => {
         const save = document.createElement('button');
         save.type = 'button';
         save.textContent = 'حفظ';
+        const displayName = document.createElement('input');
+        displayName.maxLength = 80;
+        displayName.dir = 'auto';
+        displayName.placeholder = 'اسم عضو الفريق';
+        displayName.setAttribute('aria-label', 'اسم عضو الفريق');
+        displayName.value = invite.displayName ?? '';
         const phone = document.createElement('input');
         phone.type = 'tel';
         phone.dir = 'ltr';
@@ -276,23 +283,23 @@ window.setupControlInvitations = api => {
         const updateSave = () => {
           const team = select.value === 'team';
           duration.hidden = team;
-          phone.hidden = !team;
+          phone.hidden = displayName.hidden = !team;
           unlink.hidden = !team || !invite.phoneLinked;
           const durationRequired = invite.role === 'team' && select.value !== 'team';
-          save.disabled = durationRequired ? !duration.value : select.value === invite.role && !(team ? phone.value.trim() : duration.value);
+          save.disabled = durationRequired ? !duration.value : select.value === invite.role && !(team ? phone.value.trim() || displayName.value.trim() !== (invite.displayName ?? '') : duration.value);
         };
         updateSave();
         select.onchange = duration.onchange = updateSave;
-        phone.oninput = updateSave;
+        phone.oninput = displayName.oninput = updateSave;
         const saveInvite = async phoneValue => {
           save.disabled = true;
-          select.disabled = duration.disabled = phone.disabled = unlink.disabled = true;
+          select.disabled = duration.disabled = phone.disabled = displayName.disabled = unlink.disabled = true;
           try {
-            await api('edit-invite', {email: invite.email, role: select.value, days: duration.hidden ? undefined : duration.value || undefined, phone:phoneValue});
+            await api('edit-invite', {email: invite.email, role: select.value, days: duration.hidden ? undefined : duration.value || undefined, phone:phoneValue, displayName:displayName.hidden ? undefined : displayName.value.trim()});
             $('invite-status').textContent = 'تم تحديث الدعوة';
             await openInvites();
           } catch (error) { $('invite-status').textContent = error.message; }
-          finally { select.disabled = duration.disabled = phone.disabled = unlink.disabled = false; updateSave(); }
+          finally { select.disabled = duration.disabled = phone.disabled = displayName.disabled = unlink.disabled = false; updateSave(); }
         };
         save.onclick = () => saveInvite(phone.hidden ? undefined : phone.value.trim() || undefined);
         unlink.onclick = () => saveInvite('');
@@ -330,7 +337,7 @@ window.setupControlInvitations = api => {
         send.href = 'mailto:' + recipient + '?subject=' + subject + '&body=' + encodeURIComponent(message);
         send.onclick = () => { menu.open = false; };
         choices.append(edit, revoke, send);
-        actions.append(select, duration, phone, save, unlink);
+        actions.append(select, duration, displayName, phone, save, unlink);
         row.append(actions);
         return row;
       });
@@ -350,8 +357,8 @@ window.setupControlInvitations = api => {
     const permanent = creationForm.elements.role.value === 'team';
     $('invite-duration-field').hidden = permanent;
     creationForm.elements.days.disabled = permanent;
-    $('invite-phone-field').hidden = !permanent;
-    creationForm.elements.phone.disabled = !permanent;
+    $('invite-name-field').hidden = $('invite-phone-field').hidden = !permanent;
+    creationForm.elements.displayName.disabled = creationForm.elements.phone.disabled = !permanent;
   };
   creationForm.elements.role.addEventListener('change', syncDurationField);
   creationForm.onsubmit = async event => {
@@ -779,8 +786,10 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
       showAssignees();
       if (teamOnly) {
         const cell = row.insertCell();
-        cell.className = 'workspace-assignee-names';
-        cell.append(...trigger.childNodes);
+        const names = document.createElement('div');
+        names.className = 'workspace-assignee-names';
+        names.append(...trigger.childNodes);
+        cell.append(names);
       } else row.insertCell().append(assignee);
 
       const dueField = document.createElement('div');

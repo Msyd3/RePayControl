@@ -95,7 +95,7 @@ async function convertOfficePreview(bytes, extension) {
  }
 }
 
-export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,convertOffice=convertOfficePreview,lookupAvatars=async()=>new Map()){
+export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,convertOffice=convertOfficePreview,lookupPeople=async()=>new Map()){
  const sessions=new Map(),limits=new Map();let serial=Promise.resolve();
  let officePreview;
  const sharedStorage = env.DATAROOM_STORAGE_MODE === 'shared';
@@ -119,8 +119,15 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
  const assigned=task=>task.assignees??(task.assignee?[task.assignee]:[]);
  const teamPeople=db=>[ADMIN,...Object.values(db.invites)
   .filter(invite=>invite.email!==ADMIN&&invite.role==='team'&&isActiveInvite(invite))
-  .map(invite=>invite.email)]
-  .map(email=>({id:email,name:db.acceptances[email]?.name||(email===ADMIN?'محمد السيد':email)}));
+  .map(invite=>invite.email)];
+ const nonEmailName=value=>typeof value==='string'&&!value.includes('@')?value.trim():'';
+ const profileFor=(db,email,profiles)=>profiles?.get(db.teamAvatarPhones?.[email]);
+ const personName=(db,email,profiles)=>nonEmailName(db.invites[email]?.displayName)||
+  nonEmailName(db.acceptances[email]?.name)||(email===ADMIN?'محمد السيد':nonEmailName(profileFor(db,email,profiles)?.name));
+ async function workspaceProfiles(db,emails){
+  const keys=new Set(emails.map(email=>db.teamAvatarPhones?.[email]).filter(Boolean));
+  return keys.size?await lookupPeople(keys).catch(()=>new Map()):new Map();
+ }
  function avatarPhoneKey(value){
   if(typeof value!=='string'||value.length>32)throw err(400,'أدخل رقم جوال سعودي صالحًا');
   const digits=normalizeDigits(value).replace(/[\s()+-]/g,'');
@@ -141,11 +148,13 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
  const messageOwned=(message,user)=>message.authorEmail===user.email||(!message.authorEmail&&message.author===user.email);
  const readKey=user=>createHash('sha256').update(user.email).digest('hex');
  const readThrough=(db,taskId,user)=>db.workspaceReads?.[taskId]?.[readKey(user)]??'';
- function presentMessage(message,db,user){
+ const messageEmail=message=>message.authorEmail??(message.author?.includes('@')?message.author.toLowerCase():'');
+ function presentMessage(message,db,user,profiles){
   const {authorEmail,...publicMessage}=message;
   const own=messageOwned(message,user);
   const legacyName=db.acceptances[user.email]?.name;
-  return {...publicMessage,mine:own||(!authorEmail&&Boolean(legacyName)&&message.author===legacyName),canDelete:own||isAdmin(user.role)};
+  const author=personName(db,messageEmail(message),profiles)||nonEmailName(message.author)||'عضو الفريق';
+  return {...publicMessage,author,mine:own||(!authorEmail&&Boolean(legacyName)&&message.author===legacyName),canDelete:own||isAdmin(user.role)};
  }
  function accessibleTask(db,user,id){
   if(roleFor(db,user.email)!==user.role)throw err(403,'انتهت أو ألغيت صلاحية الوصول');
@@ -286,10 +295,13 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
     res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(file.name),'Cache-Control':'no-store'});
     return res.end(bytes);
    }
-   if(route==='workspace-chat'&&req.method==='GET')return json(res,200,{
-    messages:messages.map(message=>presentMessage(message,currentDb,s)),legacyNote:task.notes??'',
-    readThrough:readThrough(currentDb,task.id,s),
-   });
+   if(route==='workspace-chat'&&req.method==='GET'){
+    const profiles=await workspaceProfiles(currentDb,messages.map(messageEmail));
+    return json(res,200,{
+     messages:messages.map(message=>presentMessage(message,currentDb,s,profiles)),legacyNote:task.notes??'',
+     readThrough:readThrough(currentDb,task.id,s),
+    });
+   }
    if(route!=='workspace-chat'||req.method!=='POST')throw err(405,'طريقة الطلب غير مدعومة');
    const input=await body(req,14*1024*1024);
    if(input?.action==='read'||input?.action==='delete'){
@@ -328,6 +340,7 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
     attachment={bytes,file:{id:randomBytes(16).toString('hex'),name:cleanName(name),size:bytes.length}};
    }
    if(!text&&!attachment)throw err(400,'اكتب رسالة أو أرفق ملفًا');
+   const profiles=await workspaceProfiles(currentDb,[s.email]);
    const result=await mutate(async db=>{
     accessibleTask(db,s,task.id);
     db.workspaceMessages??={};
@@ -336,10 +349,10 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
     if(attachment)await storage('files/'+attachment.file.id+'.bin','PUT',seal(attachment.bytes));
     const latest=Math.max(db.workspaceMessageClock??0,Date.parse(thread.at(-1)?.at)||0);
     db.workspaceMessageClock=Math.max(Date.now(),latest+1);
-    const message={id:randomBytes(16).toString('hex'),author:db.acceptances[s.email]?.name||s.email,authorEmail:s.email,
+    const message={id:randomBytes(16).toString('hex'),author:personName(db,s.email,profiles)||'عضو الفريق',authorEmail:s.email,
      at:new Date(db.workspaceMessageClock).toISOString(),text,...(attachment?{file:attachment.file}:{})};
     thread.push(message);
-    return presentMessage(message,db,s);
+    return presentMessage(message,db,s,profiles);
    });
    return json(res,201,{message:result});
   }
@@ -348,15 +361,14 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
    if(req.method==='GET'){
     const tasks=(currentDb.workspaceTasks??[]).filter(task=>admin||assigned(task).includes(s.email));
     const ids=new Set(tasks.flatMap(assigned));
-    const people=teamPeople(currentDb).filter(person=>admin||ids.has(person.id));
-    const phoneKeys=new Set(people.map(person=>currentDb.teamAvatarPhones?.[person.id]).filter(Boolean));
-    const matches=phoneKeys.size?await lookupAvatars(phoneKeys).catch(()=>new Map()):new Map();
+    const people=teamPeople(currentDb).filter(email=>admin||ids.has(email));
+    const profiles=await workspaceProfiles(currentDb,people);
     return json(res,200,{tasks:tasks.map(task=>({...task,unread:(currentDb.workspaceMessages?.[task.id]??[])
      .some(message=>!messageOwned(message,s)&&message.at>readThrough(currentDb,task.id,s))})),
-     people:people.map(person=>{
-      const avatarId=matches.get(currentDb.teamAvatarPhones?.[person.id]);
-      const fallback=createHmac('sha256',key()).update('workspace-avatar:'+person.id).digest()[0]%10+1;
-      return {...person,avatarId:validAvatar(avatarId)?avatarId:'remoji-'+String(fallback).padStart(2,'0')};
+     people:people.map(email=>{
+      const avatarId=profileFor(currentDb,email,profiles)?.avatarId;
+      const fallback=createHmac('sha256',key()).update('workspace-avatar:'+email).digest()[0]%10+1;
+      return {id:email,name:personName(currentDb,email,profiles)||email,avatarId:validAvatar(avatarId)?avatarId:'remoji-'+String(fallback).padStart(2,'0')};
      })});
    }
    if(!admin)throw err(403,'المدير فقط يمكنه تعديل المهام');
@@ -393,7 +405,7 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
     const task=tasks.find(task=>task.id===input.id);
     if(!task)throw err(404,'المهمة غير موجودة');
     if(input.action==='assignees'){
-     const assignees=new Set(teamPeople(db).map(person=>person.id));
+     const assignees=new Set(teamPeople(db));
      const previous=assigned(task);
      const ids=[...new Set(input.ids)];
      if(ids.some(id=>!assignees.has(id)&&!previous.includes(id)))throw err(400,'المسؤول غير موجود');
@@ -416,7 +428,7 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
     }
     task[field]=field==='title'?value.trim():value;
     if(field==='assignee'){
-     if(value&&!teamPeople(db).some(person=>person.id===value))throw err(400,'المسؤول غير موجود');
+     if(value&&!teamPeople(db).includes(value))throw err(400,'المسؤول غير موجود');
      task.assignees=value?[value]:[];
     }
     return task;
@@ -540,6 +552,10 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw err(400,'بريد إلكتروني غير صالح');
    if(email===ADMIN||email===s.email)throw err(403,'لا يمكن تعديل صلاحية هذا الحساب');
    if(route!=='revoke'&&!['admin','viewer','dataroom','team'].includes(input.role))throw err(400,'صلاحية غير صالحة');
+   const hasDisplayName=input.role==='team'&&input.displayName!==undefined;
+   if(hasDisplayName&&(typeof input.displayName!=='string'||input.displayName.length>80||input.displayName.includes('@')||/[\u0000-\u001f\u007f]/.test(input.displayName)))
+    throw err(400,'أدخل اسم عضو الفريق');
+   const displayName=hasDisplayName?input.displayName.trim():'';
    const phoneKey=input.role==='team'&&input.phone!==undefined?(input.phone===''?null:avatarPhoneKey(input.phone)):undefined;
    const duration=Number(days);
    const validDuration=Number.isSafeInteger(duration)&&duration>=1&&duration<=3650;
@@ -562,6 +578,7 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
      if(input.role==='team')existing.expiresAt=null;
      else if(days!==undefined)existing.expiresAt=new Date(Date.now()+duration*86400000).toISOString();
      if(phoneKey!==undefined||input.role!=='team')setTeamPhone(index,email,phoneKey);
+     if(hasDisplayName)existing.displayName=displayName;
      const {teamPassword,...publicInvite}=existing;
      return publicInvite;
     }
@@ -577,6 +594,7 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
     const item={email,role:input.role,createdAt:new Date(now).toISOString(),expiresAt:input.role==='team'?null:new Date(now+duration*86400000).toISOString(),firstLoginAt:null,lastLoginAt:null,revokedAt:null};
     if(input.role==='team'){
      item.teamAccessId=randomBytes(16).toString('hex');
+     if(displayName)item.displayName=displayName;
      setTeamPhone(index,email,phoneKey);
     }
     index.invites[email]=item;

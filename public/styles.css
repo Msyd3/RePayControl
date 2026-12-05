@@ -123,7 +123,7 @@
 #invite-form input:focus{background:#e4e4e4}
 .invite-actions select{height:44px;padding:0 8px;border-radius:8px}
 #room-invites [hidden]{display:none!important}
-#invite-form #invite-phone-field{grid-column:1/-1}
+#invite-form :is(#invite-phone-field,#invite-name-field){grid-column:1/-1}
 .invite-actions input{min-width:0;height:44px;padding:0 10px;border-radius:8px}
 .invite-actions input{flex:1 1 160px}
 .invite-menu{grid-area:1/1;position:relative}
@@ -195,10 +195,13 @@ html:has(.control-layout:not([hidden])){background:#fff}
 .workspace-task-title{display:flex;align-items:center;gap:10px;width:100%;padding:6px 0;background:none;border:0;text-align:start}
 .workspace-task-title bdi{overflow-wrap:anywhere;white-space:normal}
 .workspace-task-title:hover{text-decoration:underline}
-.workspace-assignee summary{display:flex;flex-wrap:wrap;align-items:center;gap:5px;cursor:pointer;list-style:none;padding-block:7px}
+.workspace-assignee,.workspace-assignee summary,.workspace-assignee-names{min-width:0;max-width:100%}
+.workspace-assignee summary,.workspace-assignee-names{display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding-block:7px}
+.workspace-assignee summary{cursor:pointer;list-style:none}
 .workspace-assignee summary::-webkit-details-marker{display:none}
-.workspace-assignee-chip{display:inline-flex;align-items:center;gap:5px;background:#f1f3f6;border-radius:8px;padding:4px 6px;max-width:100%;overflow-wrap:anywhere}
+.workspace-assignee-chip{display:inline-flex;align-items:center;gap:5px;background:#f1f3f6;border-radius:8px;padding:4px 6px;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .workspace-assignee-chip img{flex:none}
+.workspace-assignee-chip bdi{min-width:0;overflow-wrap:anywhere}
 .workspace-assignee-options{padding-block:6px;font-size:14px}
 .workspace-assignee-options>div{display:grid;gap:4px;max-height:180px;overflow:auto;margin-block-end:8px}
 .workspace-assignee-options label{display:flex;align-items:center;gap:6px}
