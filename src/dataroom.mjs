@@ -135,10 +135,7 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
   else delete db.teamAvatarPhones[email];
  }
  const derivePassword=promisify(scrypt);
- const teamActivation=invite=>createHmac('sha256',key())
-  .update('workspace-team-activation:'+invite.email+':'+(invite.teamAccessId??invite.createdAt)).digest('hex');
- const teamStarterPassword=invite=>createHmac('sha256',key())
-  .update('workspace-team-starter:'+invite.email+':'+(invite.teamAccessId??invite.createdAt)).digest('hex').slice(0,12);
+ const teamStarterPassword='12345';
  const equalSecret=(supplied,expected)=>supplied.length===expected.length&&timingSafeEqual(supplied,expected);
  const needsNda=(role,accepted)=>!isAdmin(role)&&role!=='team'&&accepted?.version!==VERSION;
  const messageOwned=(message,user)=>message.authorEmail===user.email||(!message.authorEmail&&message.author===user.email);
@@ -248,18 +245,13 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
       const actual=await derivePassword(password,salt,32);
       if(!equalSecret(actual,Buffer.from(hash,'hex')))throw err(401,'كلمة المرور غير صحيحة');
      }else{
-      const starter=teamStarterPassword(invite);
-      const proof=typeof data.teamActivation==='string'&&/^[a-f0-9]{64}$/.test(data.teamActivation)?data.teamActivation:'';
-      const legacyInvite=password==='12345'&&equalSecret(Buffer.from(proof),Buffer.from(teamActivation(invite)));
-      if(!legacyInvite&&!equalSecret(Buffer.from(password),Buffer.from(starter)))
-       throw err(401,'أدخل كلمة المرور المؤقتة من دعوة الفريق');
+      if(password!==teamStarterPassword)throw err(401,'كلمة المرور المؤقتة غير صحيحة');
       if(data.newPassword===undefined){
        limits.delete(attemptKey);
        return {requiresPasswordChange:true};
       }
       if(typeof data.newPassword!=='string'||data.newPassword.trim().length<8||data.newPassword.length>128)
        throw err(400,'اكتب كلمة مرور جديدة من 8 أحرف أو أرقام على الأقل');
-      if(normalizeDigits(data.newPassword)===starter)throw err(400,'اختر كلمة مرور مختلفة عن المؤقتة');
       const salt=randomBytes(16).toString('hex');
       const hash=(await derivePassword(normalizeDigits(data.newPassword),salt,32)).toString('hex');
       invite.teamPassword={salt,hash};
@@ -530,7 +522,7 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
    const invites=Object.values(db.invites).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))
     .map(({teamAccessId,teamPassword,...invite})=>({...invite,status:inviteStatus(invite),editable:invite.email!==s.email,
       phoneLinked:invite.role==='team'&&Boolean(db.teamAvatarPhones?.[invite.email]),
-      ...(invite.role==='team'&&!teamPassword&&isActiveInvite(invite)?{teamStarterPassword:teamStarterPassword({...invite,teamAccessId})}:{})}));
+      ...(invite.role==='team'&&!teamPassword&&isActiveInvite(invite)?{needsPasswordSetup:true}:{})}));
    return json(res,200,{invites,serverTime:new Date().toISOString(),...(s.role==='owner'?{ownerPhoneLinked:Boolean(db.teamAvatarPhones?.[s.email])}:{})});
   }
   if(route==='owner-avatar'&&req.method==='POST'){
