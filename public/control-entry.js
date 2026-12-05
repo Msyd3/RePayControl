@@ -16,8 +16,7 @@ function setupControlLogin() {
   const password = document.querySelector('#password');
   const passwordField = document.querySelector('#login-password-field');
   const invitation = new URLSearchParams(location.hash.slice(1));
-  let activation = invitation.get('team-activation');
-  if (activation || invitation.has('team-key')) {
+  if (invitation.has('team-activation') || invitation.has('team-key')) {
     email.value = invitation.get('email') ?? '';
     history.replaceState(null, '', location.pathname + location.search);
   }
@@ -43,7 +42,6 @@ function setupControlLogin() {
   replacement.addEventListener('input', () => normalizeControlDigits(replacement));
   password.addEventListener('input', () => normalizeControlDigits(password));
   email.addEventListener('input', () => {
-    activation = null;
     password.inputMode = 'numeric';
     passwordField.hidden = true;
     password.required = false;
@@ -92,7 +90,7 @@ function setupControlLogin() {
     status.textContent = '';
     const enteredEmail = email.value.trim();
     try {
-      const data = {email:enteredEmail, password:passwordField.hidden ? undefined : password.value, teamActivation:activation ?? undefined};
+      const data = {email:enteredEmail, password:passwordField.hidden ? undefined : password.value};
       const session = await signIn(data);
       if (email.value.trim() !== enteredEmail) return;
       if (session.requiresPasswordChange) {
@@ -320,8 +318,8 @@ window.setupControlInvitations = api => {
         const home = new URL('/', location.origin);
         let message = defaultMessage;
         if (invite.role === 'team') {
-          if (invite.teamStarterPassword) {
-            message = 'ادخل إلى مساحة فريق ري باي ببريدك وكلمة المرور المؤقتة ' + invite.teamStarterPassword + '، ثم اختر كلمة مرورك الخاصة.\n\n' + home.href;
+          if (invite.needsPasswordSetup) {
+            message = 'ادخل إلى مساحة فريق ري باي ببريدك وكلمة المرور المؤقتة 12345، ثم اختر كلمة مرورك الخاصة.\n\n' + home.href;
           } else {
             message = 'ادخل إلى مساحة فريق ري باي بالبريد الإلكتروني وكلمة مرورك.\n\n' + home.href;
           }
@@ -729,13 +727,13 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
       const checkboxes = document.createElement('div');
       const saveAssignees = document.createElement('button');
       saveAssignees.type = 'button';
-      saveAssignees.textContent = 'حفظ المسؤولين';
+      saveAssignees.textContent = 'حفظ';
       choices.append(checkboxes, saveAssignees);
       assignee.append(trigger, choices);
       const assigned = () => task.assignees ?? (task.assignee ? [task.assignee] : []);
       const showAssignees = () => {
         const chips = assigned().map(id => assigneeChip(people.get(id)));
-        trigger.replaceChildren(...(chips.length ? chips : ['تعيين مسؤول']));
+        trigger.replaceChildren(...(chips.length ? chips : ['—']));
       };
       assignee.addEventListener('toggle', () => {
         if (!assignee.open) return;
