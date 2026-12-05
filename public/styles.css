@@ -267,11 +267,21 @@ html:has(.control-layout:not([hidden])){background:#fff}
 .workspace-date-sheet input[type=date]{display:block;width:100%;max-width:100%;min-width:0;min-height:44px;margin:0;font-size:16px;-webkit-appearance:none;appearance:none}
 .workspace-date-sheet input[type=date]::-webkit-date-and-time-value{min-width:0;text-align:start}
 .workspace-date-field{position:relative;min-width:0}
-.team-pin-sheet [type=submit]{min-height:44px}
-.team-pin-sheet input{font-size:16px;letter-spacing:4px}
+.team-password-sheet [type=submit]{min-height:44px}
+.team-password-sheet input{font-size:16px}
 @media(max-width:480px){
  .workspace-table :is(th,td){padding-inline:8px}
- .workspace-table table{min-width:820px}
+ .workspace-table table{min-width:690px}
+ .workspace-table :is(th,td){font-size:13px}
+ .workspace-table th:nth-child(2){width:100px}
+ .workspace-table th:nth-child(3){width:110px}
+ .workspace-table th:nth-child(4){width:116px}
+ .workspace-table th:nth-child(5){width:100px}
+ .workspace-table th:nth-child(6){width:76px}
+ .workspace-table .workspace-state select{display:block;padding:0 4px;font-size:13px}
+ .workspace-table .workspace-date{font-size:13px;padding-inline:2px}
+ .workspace-task-title{font-size:14px}
+ .workspace-table .workspace-chat-button{font-size:12px;padding-inline:4px}
  .workspace-date-sheet h2{font-size:20px}
  .workspace-date-sheet{padding:16px}
 }

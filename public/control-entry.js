@@ -16,32 +16,35 @@ function setupControlLogin() {
   const password = document.querySelector('#password');
   const passwordField = document.querySelector('#login-password-field');
   const invitation = new URLSearchParams(location.hash.slice(1));
-  if (invitation.has('team-key')) {
+  let activation = invitation.get('team-activation');
+  if (activation || invitation.has('team-key')) {
     email.value = invitation.get('email') ?? '';
     history.replaceState(null, '', location.pathname + location.search);
   }
 
-  const pinSheet = document.createElement('dialog');
-  pinSheet.className = 'workspace-sheet team-pin-sheet';
-  pinSheet.setAttribute('aria-labelledby', 'team-pin-title');
-  pinSheet.innerHTML = `<form>
-    <header><h2 id="team-pin-title">رمز دخول الفريق</h2><button type="button" aria-label="إغلاق">×</button></header>
-    <label>الرقم السري<input name="teamCode" type="password" dir="ltr" inputmode="numeric" autocomplete="current-password" maxlength="5" pattern="[0-9]{5}" required></label>
+  const changeSheet = document.createElement('dialog');
+  changeSheet.className = 'workspace-sheet team-password-sheet';
+  changeSheet.setAttribute('aria-labelledby', 'team-password-title');
+  changeSheet.innerHTML = `<form>
+    <header><h2 id="team-password-title">تغيير كلمة المرور</h2><button type="button" aria-label="إغلاق">×</button></header>
+    <label>كلمة المرور الجديدة<input name="replacement" type="password" dir="ltr" autocomplete="new-password" minlength="8" maxlength="128" required></label>
     <p role="alert" class="workspace-sheet-error"></p>
-    <button class="primary" type="submit">دخول</button>
+    <button class="primary" type="submit">حفظ ودخول</button>
   </form>`;
-  document.body.append(pinSheet);
-  const pinForm = pinSheet.querySelector('form');
-  const pin = pinForm.elements.teamCode;
-  const pinSubmit = pinForm.querySelector('[type=submit]');
-  const pinError = pinForm.querySelector('[role=alert]');
-  let teamEmail;
+  document.body.append(changeSheet);
+  const changeForm = changeSheet.querySelector('form');
+  const replacement = changeForm.elements.replacement;
+  const changeSubmit = changeForm.querySelector('[type=submit]');
+  const changeError = changeForm.querySelector('[role=alert]');
+  let enrollment;
 
-  pinSheet.querySelector('header button').onclick = () => pinSheet.close();
-  pinSheet.onclose = () => { pin.value = ''; };
-  pin.addEventListener('input', () => normalizeControlDigits(pin));
+  changeSheet.querySelector('header button').onclick = () => changeSheet.close();
+  changeSheet.onclose = () => { replacement.value = ''; enrollment = undefined; };
+  replacement.addEventListener('input', () => normalizeControlDigits(replacement));
   password.addEventListener('input', () => normalizeControlDigits(password));
   email.addEventListener('input', () => {
+    activation = null;
+    password.inputMode = 'numeric';
     passwordField.hidden = true;
     password.required = false;
     password.value = '';
@@ -65,18 +68,18 @@ function setupControlLogin() {
     else location.reload();
   }
 
-  pinForm.addEventListener('submit', async event => {
+  changeForm.addEventListener('submit', async event => {
     event.preventDefault();
-    if (pinSubmit.disabled) return;
-    pinSubmit.disabled = true;
-    pinError.textContent = '';
+    if (!enrollment || changeSubmit.disabled) return;
+    changeSubmit.disabled = true;
+    changeError.textContent = '';
     try {
-      const session = await signIn({email:teamEmail, teamCode:pin.value});
-      if (pinSheet.open) enterWorkspace(session);
+      const session = await signIn({...enrollment, newPassword:replacement.value});
+      if (changeSheet.open) enterWorkspace(session);
     } catch (error) {
-      pinError.textContent = error.message;
+      changeError.textContent = error.message;
     } finally {
-      pinSubmit.disabled = false;
+      changeSubmit.disabled = false;
     }
   });
 
@@ -89,17 +92,20 @@ function setupControlLogin() {
     status.textContent = '';
     const enteredEmail = email.value.trim();
     try {
-      const session = await signIn({email:enteredEmail, password:passwordField.hidden ? undefined : password.value});
+      const data = {email:enteredEmail, password:passwordField.hidden ? undefined : password.value, teamActivation:activation ?? undefined};
+      const session = await signIn(data);
       if (email.value.trim() !== enteredEmail) return;
-      if (session.requiresTeamCode) {
-        teamEmail = enteredEmail;
-        pin.value = '';
-        pinError.textContent = '';
-        pinSheet.showModal();
-        pin.focus();
+      if (session.requiresPasswordChange) {
+        enrollment = data;
+        password.value = '';
+        replacement.value = '';
+        changeError.textContent = '';
+        changeSheet.showModal();
+        replacement.focus();
         return;
       }
       if (session.requiresPassword) {
+        password.inputMode = session.teamLogin ? 'text' : 'numeric';
         passwordField.hidden = false;
         password.required = true;
         password.focus();
@@ -311,25 +317,19 @@ window.setupControlInvitations = api => {
         send.textContent = 'إرسال';
         const recipient = encodeURIComponent(invite.email).replace('%40', '@');
         const subject = encodeURIComponent('دعوة إلى ري باي');
-        const message = invite.teamCode
-          ? 'ادخل إلى مساحة فريق ري باي بالبريد الإلكتروني ورقمك السري: ' + invite.teamCode + '\n\n' + new URL('/', location.origin).href
-          : defaultMessage;
+        const home = new URL('/', location.origin);
+        let message = defaultMessage;
+        if (invite.role === 'team') {
+          if (invite.teamActivation) {
+            home.hash = new URLSearchParams({'team-activation':invite.teamActivation,email:invite.email}).toString();
+            message = 'افتح رابط تفعيل فريق ري باي وسجّل بكلمة المرور المؤقتة 12345، ثم اختر كلمة مرورك الخاصة.\n\n' + home.href;
+          } else {
+            message = 'ادخل إلى مساحة فريق ري باي بالبريد الإلكتروني وكلمة مرورك.\n\n' + home.href;
+          }
+        }
         send.href = 'mailto:' + recipient + '?subject=' + subject + '&body=' + encodeURIComponent(message);
         send.onclick = () => { menu.open = false; };
         choices.append(edit, revoke, send);
-        if (invite.teamCode) {
-          const copyCode = document.createElement('button');
-          copyCode.type = 'button';
-          copyCode.textContent = 'نسخ الرقم السري للفريق';
-          copyCode.onclick = async () => {
-            menu.open = false;
-            try {
-              await navigator.clipboard.writeText(invite.teamCode);
-              $('invite-status').textContent = 'تم نسخ رمز الدخول لهذا العضو';
-            } catch { $('invite-status').textContent = 'تعذر النسخ. استخدم خيار إرسال الدعوة.'; }
-          };
-          choices.append(copyCode);
-        }
         actions.append(select, duration, phone, save, unlink);
         row.append(actions);
         return row;
