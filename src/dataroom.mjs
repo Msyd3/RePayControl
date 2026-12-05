@@ -250,10 +250,11 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
        limits.delete(attemptKey);
        return {requiresPasswordChange:true};
       }
-      if(typeof data.newPassword!=='string'||data.newPassword.trim().length<8||data.newPassword.length>128)
-       throw err(400,'اكتب كلمة مرور جديدة من 8 أحرف أو أرقام على الأقل');
+      const newPassword=typeof data.newPassword==='string'&&data.newPassword.length===5?normalizeDigits(data.newPassword):'';
+      if(!/^[0-9]{5}$/.test(newPassword))throw err(400,'اكتب كلمة مرور جديدة من 5 أرقام');
+      if(newPassword===teamStarterPassword)throw err(400,'اختر كلمة مرور مختلفة عن المؤقتة');
       const salt=randomBytes(16).toString('hex');
-      const hash=(await derivePassword(normalizeDigits(data.newPassword),salt,32)).toString('hex');
+      const hash=(await derivePassword(newPassword,salt,32)).toString('hex');
       invite.teamPassword={salt,hash};
      }
      limits.delete(attemptKey);

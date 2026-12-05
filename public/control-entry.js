@@ -26,7 +26,7 @@ function setupControlLogin() {
   changeSheet.setAttribute('aria-labelledby', 'team-password-title');
   changeSheet.innerHTML = `<form>
     <header><h2 id="team-password-title">تغيير كلمة المرور</h2><button type="button" aria-label="إغلاق">×</button></header>
-    <label>كلمة المرور الجديدة<input name="replacement" type="password" dir="ltr" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+    <label>كلمة المرور الجديدة (5 أرقام)<input name="replacement" type="password" dir="ltr" autocomplete="new-password" inputmode="numeric" minlength="5" maxlength="5" pattern="[0-9]{5}" required></label>
     <p role="alert" class="workspace-sheet-error"></p>
     <button class="primary" type="submit">حفظ ودخول</button>
   </form>`;
@@ -37,7 +37,8 @@ function setupControlLogin() {
   const changeError = changeForm.querySelector('[role=alert]');
   let enrollment;
 
-  changeSheet.querySelector('header button').onclick = () => changeSheet.close();
+  changeSheet.querySelector('header button').onclick = () => { if (!changeSubmit.disabled) changeSheet.close(); };
+  changeSheet.addEventListener('cancel', event => { if (changeSubmit.disabled) event.preventDefault(); });
   changeSheet.onclose = () => { replacement.value = ''; enrollment = undefined; };
   replacement.addEventListener('input', () => normalizeControlDigits(replacement));
   password.addEventListener('input', () => normalizeControlDigits(password));
@@ -62,8 +63,10 @@ function setupControlLogin() {
     if (!session.token) throw Error('تعذر تسجيل الدخول');
     sessionStorage.setItem('repay-control-session', session.token);
     if (session.role === 'dataroom') location.replace('/dataroom/');
-    else if (session.role === 'team') location.replace('/#workspace');
-    else location.reload();
+    else {
+      if (session.role === 'team') history.replaceState(null, '', '/#workspace');
+      location.reload();
+    }
   }
 
   changeForm.addEventListener('submit', async event => {

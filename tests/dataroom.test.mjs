@@ -120,7 +120,7 @@ for (const storageMode of ['shared', 'dedicated', 'attached']) test(storageMode 
  assert.equal(teamInvite.status,200);
  assert.equal(teamInvite.body.invite.expiresAt,null);
  const teamEmail='team@example.com';
- const teamPassword='example-team-password';
+ const teamPassword='24680';
  assert.deepEqual((await call('login',{email:teamEmail})).body,{requiresPassword:true,teamLogin:true});
  const pendingTeam=await inviteFor(teamEmail,newAdmin.token);
  assert.equal(pendingTeam.needsPasswordSetup,true);
@@ -128,7 +128,9 @@ for (const storageMode of ['shared', 'dedicated', 'attached']) test(storageMode 
  assert.equal((await call('login',{email:teamEmail,password:'00000',newPassword:teamPassword})).status,401);
  assert.deepEqual((await call('login',{email:teamEmail,password:'١٢٣٤٥'})).body,{requiresPasswordChange:true});
  assert.equal((await call('login',{email:teamEmail,password:'12345',newPassword:'12345'})).status,400);
- const team=(await call('login',{email:teamEmail,password:'12345',newPassword:teamPassword})).body;
+ assert.equal((await call('login',{email:teamEmail,password:'12345',newPassword:'12345678'})).status,400);
+ assert.equal((await call('login',{email:teamEmail,password:'12345',newPassword:'12a45'})).status,400);
+ const team=(await call('login',{email:teamEmail,password:'12345',newPassword:'٢٤٦٨٠'})).body;
  const activated=await inviteFor(teamEmail,newAdmin.token);
  assert.equal(activated.needsPasswordSetup,undefined);
  assert.equal(activated.teamPassword,undefined);
