@@ -320,9 +320,8 @@ window.setupControlInvitations = api => {
         const home = new URL('/', location.origin);
         let message = defaultMessage;
         if (invite.role === 'team') {
-          if (invite.teamActivation) {
-            home.hash = new URLSearchParams({'team-activation':invite.teamActivation,email:invite.email}).toString();
-            message = 'افتح رابط تفعيل فريق ري باي وسجّل بكلمة المرور المؤقتة 12345، ثم اختر كلمة مرورك الخاصة.\n\n' + home.href;
+          if (invite.teamStarterPassword) {
+            message = 'ادخل إلى مساحة فريق ري باي ببريدك وكلمة المرور المؤقتة ' + invite.teamStarterPassword + '، ثم اختر كلمة مرورك الخاصة.\n\n' + home.href;
           } else {
             message = 'ادخل إلى مساحة فريق ري باي بالبريد الإلكتروني وكلمة مرورك.\n\n' + home.href;
           }
@@ -693,7 +692,7 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
       chip.append(image);
     }
     const name = document.createElement('bdi');
-    name.textContent = person?.name ?? 'حساب غير متاح';
+    name.textContent = person?.name || '—';
     chip.append(name);
     return chip;
   }

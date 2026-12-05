@@ -188,7 +188,7 @@ html:has(.control-layout:not([hidden])){background:#fff}
 .workspace-table th{height:40px;background:#f5f6f7;font-size:14px}
 .workspace-table tbody tr:last-child td:not(:last-child){border-inline-end:1px solid var(--border)}
 .workspace-table th:nth-child(2){width:10%}
-.workspace-table th:nth-child(3){width:16%}
+.workspace-table th:nth-child(3){width:18%}
 .workspace-table th:nth-child(4){width:16%}
 .workspace-table th:nth-child(5){width:14%}
 .workspace-table th:nth-child(6){width:12%}
@@ -274,7 +274,7 @@ html:has(.control-layout:not([hidden])){background:#fff}
  .workspace-table table{min-width:690px}
  .workspace-table :is(th,td){font-size:13px}
  .workspace-table th:nth-child(2){width:100px}
- .workspace-table th:nth-child(3){width:110px}
+ .workspace-table th:nth-child(3){width:128px}
  .workspace-table th:nth-child(4){width:116px}
  .workspace-table th:nth-child(5){width:100px}
  .workspace-table th:nth-child(6){width:76px}
