@@ -9,7 +9,7 @@ import {validAvatar} from './poc-snapshot.mjs';
 import {phoneAvatarLookupKey} from './wallet-avatars.mjs';
 import { taroutStorage } from './tarout-storage.mjs';
 import {createNdaPdf} from './nda-pdf.mjs';
-import {randomBytes,createCipheriv,createDecipheriv,createHash,createHmac,timingSafeEqual} from 'node:crypto';
+import {randomBytes,createCipheriv,createDecipheriv,createHash,createHmac,scrypt,timingSafeEqual} from 'node:crypto';
 const ADMIN='m@repay.sa', VERSION='NDA-v1';
 const NDA_TEXT="وحيث كانت طبيعة العمل المتفق عليه بين الطرفين تقتضي كشف الطرف الأول عن جزء معلوماته السرية للطرف الثاني واطلاعه عليها، لذا فقد اتفق الطرفان على ما يلي:\n\n1- يقر كلا الطرفين أن هذه الاتفاقية قد تحررت بغية حماية الملكية المشروعة والأعمال التجارية وغيرها من المصالح التي تخص كل طرف ويقصد بذلك أن تكون ملزمة وواجبة النفاذ.\n\n2- لأغراض هذه الاتفاقية:\n\n2-1 يقصد \"بالمعلومات السرية\" كافة المعلومات غير العامة والبيانات والوثائق بجميع أنواعها وفي أي شكل من أشكالها، ويشمل ذلك على سبيل المثال لا الحصر (أ) المعلومات المصرفية والشخصية والمالية لطرف ما أو عملاؤه (ب) المعلومات المحددة أو المفصح عنها صراحة أو ضمنا على أنها سرية (ج) المعلومات المتعارف عليها بشكل تقليدي في الأعمال التجارية لطرف ما كأسرار تجارية، (د) كافة أشكال وأنماط المعلومات المالية أو التجارية أو الفنية أو التشغيلية أو الهندسية بما في ذلك المنتجات والخدمات والمشورات والوسائل والتقنيات والعمليات والإجراءات والبرامج بغض النظر عن ما إذا كانت نسخ ورقية أو إلكترونية أو وسيط تخزين غير مادي، (هـ) كافة النسخ التي يتم توفيرها أو الإفصاح عنها من جانب طرف ما للطرف الآخر سواء خطيا أم شفهيا أم إلكترونيا أو بأي وسائل أخرى، وذلك في سياق التفاوض بشأن اتفاقية أو مذكرة تفاهم أو إبرامهما، وسواء تم إبرام أي منهما أم لا، أو في سياق إبرام أو تنفيذ أو تطبيق هذه الاتفاقية أو غيرها من الاتفاقيات المبرمة أو المنفذة فيما بعد.\n\n2-2 يقصد \"بالطرف\" أي من الطرفين الموقعين على هذه الاتفاقية، أو غيرها من الاتفاقيات المبرمة فيما بعد، وشركته القابضة أو الأم وشركاته التابعة للمجموعة، والموظفين بها والمتعهدون للطرف المعينين من جانبه لتقديم المشورة أو تنفيذ أو إجراء الأعمال أو الخدمات ذات الصلة بالمشروع.\n\n2-3 يقصد بالمشروع: مراجعة وتطوير الصيغ القياسية لنماذج العقود والاتفاقيات.\n\n3- يحق لكل طرف الاطلاع على المعلومات السرية واستخدامها للغرض الخاص بالمشروع فقط.\n\n3-1 لا يقوم أي طرف بنسخ أو إعادة إنتاج أي مادة تحتوي على معلومات سرية. ويتعين على أي منهما بناء على طلب الطرف الآخر إعادة كافة المواد أو المعلومات السرية في أي وقت أو التخلص منها عند الطلب دون أي تأخير غير مبرر.\n\n3-2 لا يجوز لأي طرف الإفصاح عن اسم الطرف الآخر (كمرجع) في أي نقاش أو عرض تقديمي أو حملة تسويقية لأي طرف ثالث دون الحصول على موافقة الطرف الآخر خطيا.\n\n3-3 في حالة قام أحد الطرفين بانتهاك أي من الشروط المنصوص عليها في هذه الاتفاقية بأي شكل من الأشكال، يكون ذلك الطرف مسؤولا عن تعويض الطرف الآخر فورا وعلى نحو كاف ودون المساس بأي من الحقوق القانونية التي قد تتاح للطرف الآخر نتيجة لهذا الانتهاك الوشيك أو الفعلي.\n\n4- يقوم كلا الطرفين بما يلي:\n\n4-1 الاحتفاظ بالمعلومات السرية في سياج من السرية التامة وتقييد إطلاع الموظفين أو الوكلاء أو المتنازل لهم عليها استنادا إلى احتياجهم لمعرفتها تحقيقا لأغراض المشروع، شريطة أن يكون هؤلاء الموظفين أو الوكلاء أو المتنازل لهم أو غير ذلك من الشركات التابعة المحددة في البند 2-2 أعلاه قد تم تعيينهم حسب الأصول القانونية من جانب الطرف المفوض بموجب التزامات السرية والقيود التي تعادل معايير هذه الاتفاقية.\n\n4-2 الامتناع عن استخدام المعلومات السرية بموجب هذه الاتفاقية لأي غرض آخر بخلاف أغراض هذا المشروع.\n\n4-3 عدم الكشف عن المعلومات السرية أو تحرير نسخ منها أو الإفصاح عنها للغير دون الحصول على الموافقة الخطية المسبقة لكلا الطرفين.\n\n5- تظل التزامات السرية الملزمة على كلا الطرفين بموجب هذه الاتفاقية قائمة طيلة مدة المشروع وبعد انتهاء المشروع المتفق عليه إلى حين إنهاء الطرفين لها بموجب اتفاق كتابي.\n\n6- بغض النظر عن أي شيء يرد على خلاف ذلك في هذه الاتفاقية، لا يتعهد أي من الطرفين بأي التزام يتعلق بأي من المعلومات السرية الخاصة بالطرف الآخر أو أي جزء، عندما تكون:\n\n• متاحة للعامة من دون إخلال أو إهمال غير مشروع من الطرف المستلم لتلك المعلومات؛\n• تم الحصول عليه بشكل قانوني من طرف آخر غير ملزم بالحفاظ على المعلومات السرية كملكية أو سرية؛\n• معروفة سلفا دون أي التزام بموجب هذه الاتفاقية للحفاظ عليها في سياج من السرية؛\n• تم تطويرها على نحو مستقل بشكل أو طريقة لا تشكل انتهاكا لهذه الاتفاقية.\n• تم الكشف عنها من جانب الطرف المستلم لها امتثالا لقرار أو توجيه محكمة أو هيئة حكومية أو جهة تنظيمية عامة.\n\n7- لا تمنح تحت هذه الاتفاقية أي من حقوق العلامة التجارية أو براءة اختراع أو حق نشر أو أي حق آخر من حقوق الملكية الفكرية أو يفترض منحها ضمنا بموجب الإفصاح أو في المعلومات السرية المفصح عنها.\n\n8- لا يجوز لأي طرف التنازل عن أي من حقوقه أو التزاماته المنصوص عليها بموجب هذه الاتفاقية أو نقلها أو استبدالها كليا أو جزئيا إلا بناء على موافقة خطية مسبقة من الطرف الآخر.\n\n9- تجري كافة المراسلات خطيا وتسلم باليد مقابل إيصال بالاستلام أو بموجب بريد مسجل مصادق عليه مسبقا يتم إرساله إلى المكتب المسجل للطرف وفقا لما ذكر أعلاه.\n\n10- تخضع هذه الاتفاقية في كافة أوجهها لقوانين المملكة العربية السعودية ولوائحها، جميع النزاعات الناشئة عن هذا الاتفاقية من اختصاص الجهات القضائية بالمملكة العربية السعودية.";
 const NDA_FOLDER='private-nda';
@@ -134,9 +134,11 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
   if(phoneKey)db.teamAvatarPhones[email]=phoneKey;
   else delete db.teamAvatarPhones[email];
  }
- const teamCode=invite=>String(createHmac('sha256',key())
-  .update('workspace-team-pin:'+invite.email+':'+(invite.teamAccessId??invite.createdAt))
-  .digest().readBigUInt64BE()%100_000n).padStart(5,'0');
+ const starterPassword='12345';
+ const derivePassword=promisify(scrypt);
+ const teamActivation=invite=>createHmac('sha256',key())
+  .update('workspace-team-activation:'+invite.email+':'+(invite.teamAccessId??invite.createdAt)).digest('hex');
+ const equalSecret=(supplied,expected)=>supplied.length===expected.length&&timingSafeEqual(supplied,expected);
  const needsNda=(role,accepted)=>!isAdmin(role)&&role!=='team'&&accepted?.version!==VERSION;
  const messageOwned=(message,user)=>message.authorEmail===user.email||(!message.authorEmail&&message.author===user.email);
  const readKey=user=>createHash('sha256').update(user.email).digest('hex');
@@ -219,7 +221,7 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
    const data=await body(req);
    const email=String(data.email||'').trim().toLowerCase();
    throttle('login:'+remote,30,900000);
-   const access=await mutate(db=>{
+   const access=await mutate(async db=>{
     const role=roleFor(db,email);
     if(!role)throw err(403,'غير مصرح لك بالدخول');
     if(isAdmin(role)){
@@ -236,12 +238,29 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
     }
     const invite=db.invites[email];
     if(role==='team'){
-     if(data.teamCode===undefined)return {requiresTeamCode:true};
-     const attemptKey='team-pin:'+email;
+     if(data.password===undefined)return {requiresPassword:true,teamLogin:true};
+     const attemptKey='team-password:'+email;
      throttle(attemptKey,5,900000);
-     const code=typeof data.teamCode==='string'&&data.teamCode.length===5?normalizeDigits(data.teamCode):'';
-     if(!/^\d{5}$/.test(code)||!timingSafeEqual(Buffer.from(code),Buffer.from(teamCode(invite))))
-      throw err(403,'الرقم السري للفريق غير صحيح');
+     const password=typeof data.password==='string'&&data.password.length<=128?normalizeDigits(data.password):'';
+     if(invite.teamPassword){
+      const {salt,hash}=invite.teamPassword;
+      const actual=await derivePassword(password,salt,32);
+      if(!equalSecret(actual,Buffer.from(hash,'hex')))throw err(401,'كلمة المرور غير صحيحة');
+     }else{
+      if(password!==starterPassword)throw err(401,'كلمة المرور غير صحيحة');
+      const proof=typeof data.teamActivation==='string'&&/^[a-f0-9]{64}$/.test(data.teamActivation)?data.teamActivation:'';
+      if(!equalSecret(Buffer.from(proof),Buffer.from(teamActivation(invite))))
+       throw err(403,'افتح رابط تفعيل الفريق من دعوتك لإعداد كلمة المرور لأول مرة');
+      if(data.newPassword===undefined){
+       limits.delete(attemptKey);
+       return {requiresPasswordChange:true};
+      }
+      if(typeof data.newPassword!=='string'||data.newPassword.trim().length<8||data.newPassword.length>128)
+       throw err(400,'اكتب كلمة مرور جديدة من 8 أحرف أو أرقام على الأقل');
+      const salt=randomBytes(16).toString('hex');
+      const hash=(await derivePassword(normalizeDigits(data.newPassword),salt,32)).toString('hex');
+      invite.teamPassword={salt,hash};
+     }
      limits.delete(attemptKey);
     }
     if(invite){
@@ -250,7 +269,7 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
     }
     return {role,accepted:db.acceptances[email]};
    });
-   if(access.requiresPassword||access.requiresTeamCode)return json(res,200,access);
+   if(access.requiresPassword||access.requiresPasswordChange)return json(res,200,access);
    const {role,accepted}=access;
    for(const [token,session] of sessions)if(session.exp<Date.now())sessions.delete(token);
    const token=randomBytes(32).toString('hex');
@@ -506,9 +525,9 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
   }
   if(route==='invites'&&req.method==='GET'){
    const invites=Object.values(db.invites).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))
-    .map(({teamAccessId,...invite})=>({...invite,status:inviteStatus(invite),editable:invite.email!==s.email,
+    .map(({teamAccessId,teamPassword,...invite})=>({...invite,status:inviteStatus(invite),editable:invite.email!==s.email,
       phoneLinked:invite.role==='team'&&Boolean(db.teamAvatarPhones?.[invite.email]),
-      ...(invite.role==='team'&&isActiveInvite(invite)?{teamCode:teamCode({...invite,teamAccessId})}:{})}));
+      ...(invite.role==='team'&&!teamPassword&&isActiveInvite(invite)?{teamActivation:teamActivation({...invite,teamAccessId})}:{})}));
    return json(res,200,{invites,serverTime:new Date().toISOString(),...(s.role==='owner'?{ownerPhoneLinked:Boolean(db.teamAvatarPhones?.[s.email])}:{})});
   }
   if(route==='owner-avatar'&&req.method==='POST'){
@@ -539,6 +558,7 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
      if(existing.role==='team'&&input.role!=='team'&&!validDuration)throw err(400,'اختر مدة الوصول للصلاحية الجديدة');
      invalidateSessions=existing.role!==input.role;
      existing.role=input.role;
+     if(invalidateSessions)delete existing.teamPassword;
      if(invalidateSessions&&input.role==='team'){
       existing.teamAccessId=randomBytes(16).toString('hex');
       existing.firstLoginAt=null;
@@ -546,13 +566,15 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
      if(input.role==='team')existing.expiresAt=null;
      else if(days!==undefined)existing.expiresAt=new Date(Date.now()+duration*86400000).toISOString();
      if(phoneKey!==undefined||input.role!=='team')setTeamPhone(index,email,phoneKey);
-     return existing;
+     const {teamPassword,...publicInvite}=existing;
+     return publicInvite;
     }
     if(route==='revoke'){
      if(!existing)throw err(404,'الدعوة غير موجودة');
      existing.revokedAt=new Date().toISOString();
      if(index.teamAvatarPhones)delete index.teamAvatarPhones[email];
-     return existing;
+     const {teamPassword,...publicInvite}=existing;
+     return publicInvite;
     }
     if(isActiveInvite(existing))throw err(409,'لهذا الحساب دعوة سارية. عدّل الصلاحية من القائمة.');
     const now=Date.now();
