@@ -34,8 +34,41 @@ function measure(items,today){
   percent:percent(complete,applicable.length),ready:applicable.length>0&&complete===applicable.length&&critical.length===0};
 }
 
+const launchStatus={todo:'todo',progress:'doing',done:'done',blocked:'blocked'};
+const taskStatus={todo:'todo',doing:'progress',review:'progress',done:'done',blocked:'blocked',na:'todo'};
+function fromTask(item,task){
+ return {...item,status:launchStatus[task.status]??item.status,due:task.due??'',
+  owners:task.assignees??(task.assignee?[task.assignee]:[])};
+}
+function presentItems(plan,tasks=[]){
+ const byId=new Map(tasks.map(task=>[task.id,task]));
+ return plan.items.map(item=>{
+  const task=byId.get(item.taskId);
+  return task?fromTask(item,task):{...item,taskId:''};
+ });
+}
+function record(plan,tasks,by,action,targets){
+ const now=new Date(),today=dayKey(now);
+ for(const target of targets)plan.audit.push({at:now.toISOString(),by,action,target});
+ const week=new Date(today+'T00:00:00Z');
+ week.setUTCDate(week.getUTCDate()-week.getUTCDay());
+ plan.weeks[week.toISOString().slice(0,10)]=measure(presentItems(plan,tasks),today);
+}
+export function syncLaunchWorkspace(db,tasks,by,unlink=false){
+ const plan=db.launchReadiness;
+ if(!plan)return;
+ const changed=new Map(tasks.map(task=>[task.id,task]));
+ const linked=plan.items.filter(item=>changed.has(item.taskId));
+ if(!linked.length)return;
+ for(const item of linked){
+  Object.assign(item,fromTask(item,changed.get(item.taskId)));
+  if(unlink)item.taskId='';
+ }
+ record(plan,db.workspaceTasks,by,unlink?'unlinkTask':'editTask',linked.map(item=>item.title));
+}
+
 export async function handleLaunchReadiness(req,res,url,role,actor,db,ops){
- const {json,err,mutate,verifyAdmin,storage,seal,body,cleanName,teamPeople,personName}=ops;
+ const {json,err,mutate,verifyAdmin,storage,seal,body,cleanName,teamPeople,personName,addWorkspaceTask}=ops;
  if(!['owner','admin'].includes(role))throw err(403,'جاهزية الإطلاق مخصصة للمالك والمدير');
  const plan=db.launchReadiness??newPlan();
  const today=dayKey(new Date());
@@ -51,11 +84,10 @@ export async function handleLaunchReadiness(req,res,url,role,actor,db,ops){
   return res.end(bytes);
  }
  if(req.method==='GET'){
-  const owners=[...new Set([...teamPeople(db),...Object.values(db.invites).filter(i=>i.role==='admin'&&!i.revokedAt&&Date.parse(i.expiresAt)>Date.now()).map(i=>i.email),actor])];
-  return json(res,200,{...plan,timeline:seed.timeline,today,actor,summary:measure(plan.items,today),
+  const items=presentItems(plan,db.workspaceTasks);
+  const owners=[...new Set([...teamPeople(db),...items.flatMap(item=>item.owners),...Object.values(db.invites).filter(i=>i.role==='admin'&&!i.revokedAt&&Date.parse(i.expiresAt)>Date.now()).map(i=>i.email),actor])];
+  return json(res,200,{...plan,items,timeline:seed.timeline,today,actor,summary:measure(items,today),
    people:owners.map(id=>({id,name:personName(db,id)||id})),
-   roomFiles:db.files.filter(file=>!file.private).map(({id,name})=>({id,name})),
-   tasks:(db.workspaceTasks??[]).map(({id,title})=>({id,title})),
   });
  }
  if(req.method!=='POST')throw err(405,'طريقة الطلب غير مدعومة');
@@ -67,6 +99,7 @@ export async function handleLaunchReadiness(req,res,url,role,actor,db,ops){
   return value||'';
  };
  const removed=[];
+ let linkedTaskId='';
  await mutate(async index=>{
   verifyAdmin(index);
   const current=index.launchReadiness??=newPlan();
@@ -98,13 +131,15 @@ export async function handleLaunchReadiness(req,res,url,role,actor,db,ops){
    }
    case 'item': {
     if(input.id&&!item)throw err(404,'المتطلب غير موجود');
-    const title=text(input.title,200);
-    if(!title||!current.sections.some(entry=>entry.id===input.sectionId)||!statuses.has(input.status)||!priorities.has(input.priority))
+    const next={status:'todo',priority:'normal',...item,...input};
+    const title=text(next.title,200);
+    if(!title||!current.sections.some(entry=>entry.id===next.sectionId)||!statuses.has(next.status)||!priorities.has(next.priority))
      throw err(400,'أكمل بيانات المتطلب');
-    const start=date(input.start),due=date(input.due);
-    if(start&&due&&due<start)throw err(400,'تاريخ التسليم يسبق تاريخ البداية');
+    let task=index.workspaceTasks?.find(task=>task.id===item?.taskId)??index.workspaceTasks?.find(task=>task.id===input.taskId);
+    const start=date(next.start),due=date(next.due);
+    if(!task&&start&&due&&due<start)throw err(400,'تاريخ التسليم يسبق تاريخ البداية');
     const ids=(value,valid)=>Array.isArray(value)?[...new Set(value.filter(id=>typeof id==='string'&&valid(id)))]:[];
-    const dependencies=ids(input.dependencies,id=>id!==input.id&&current.items.some(entry=>entry.id===id));
+    const dependencies=ids(next.dependencies,id=>id!==input.id&&current.items.some(entry=>entry.id===id));
     const visited=new Set();
     function reachesCurrent(id){
      if(id===input.id)return true;
@@ -113,16 +148,23 @@ export async function handleLaunchReadiness(req,res,url,role,actor,db,ops){
      return (current.items.find(entry=>entry.id===id)?.dependencies??[]).some(reachesCurrent);
     }
     if(dependencies.some(reachesCurrent))throw err(400,'هذا الاعتماد يكوّن حلقة بين المتطلبات');
-    if(input.status==='done'&&item?.status==='review')throw err(400,'استخدم زر الاعتماد لمتطلب قيد المراجعة');
+    if(!task&&next.status==='done'&&item?.status==='review')throw err(400,'استخدم زر الاعتماد لمتطلب قيد المراجعة');
     const owners=new Set([...teamPeople(index),...Object.values(index.invites).filter(i=>i.role==='admin'&&!i.revokedAt&&Date.parse(i.expiresAt)>Date.now()).map(i=>i.email),actor,...(item?.owners??[])]);
-    const fields={sectionId:input.sectionId,title,description:text(input.description),criteria:text(input.criteria),notes:text(input.notes),
-     owners:ids(input.owners,id=>owners.has(id)),status:input.status,priority:input.priority,critical:input.critical===true,start,due,dependencies,
-     fileIds:ids(input.fileIds,id=>index.files.some(file=>file.id===id&&!file.private)),
-     taskId:(index.workspaceTasks??[]).some(task=>task.id===input.taskId)?input.taskId:'',
-     partner:Object.fromEntries(partnerFields.map(field=>[field,text(input.partner?.[field],1000)]).filter(([,value])=>value)),
-     reviewedBy:input.status==='review'?(item?.status==='review'?item.reviewedBy:actor):'',
-     approvedBy:input.status==='done'?item?.approvedBy??'':'',
+    let fields={sectionId:next.sectionId,title,description:text(next.description),criteria:text(next.criteria),notes:text(next.notes),
+     owners:ids(next.owners,id=>owners.has(id)),status:next.status,priority:next.priority,critical:next.critical===true,start,due,dependencies,
+     fileIds:ids(next.fileIds,id=>index.files.some(file=>file.id===id&&!file.private)),
+     partner:Object.fromEntries(partnerFields.map(field=>[field,text(next.partner?.[field],1000)]).filter(([,value])=>value)),
+     reviewedBy:next.status==='review'?(item?.status==='review'?item.reviewedBy:actor):'',
+     approvedBy:next.status==='done'?item?.approvedBy??'':'',
     };
+    if(!task&&input.addToWorkspace===true){
+     const eligible=new Set(teamPeople(index));
+     task=addWorkspaceTask(index,{title:text(title,180),description:text(fields.description,1000),status:taskStatus[fields.status],due,
+      assignees:fields.owners.filter(owner=>eligible.has(owner))});
+    }
+    if(task)fields=fromTask(fields,task);
+    fields.taskId=task?.id??'';
+    if(input.addToWorkspace===true)linkedTaskId=fields.taskId;
     if(item)Object.assign(item,fields);
     else current.items.push({id:newId(),uploads:[],...fields});
     target=title;
@@ -130,6 +172,7 @@ export async function handleLaunchReadiness(req,res,url,role,actor,db,ops){
    }
    case 'approve': {
     if(!item||item.status!=='review')throw err(409,'المتطلب ليس قيد المراجعة');
+    if(index.workspaceTasks?.some(task=>task.id===item.taskId))throw err(409,'حدّث الحالة من المهمة المرتبطة');
     if(item.reviewedBy===actor)throw err(403,'الاعتماد من مسؤول آخر');
     item.status='done';
     item.approvedBy=actor;
@@ -165,14 +208,10 @@ export async function handleLaunchReadiness(req,res,url,role,actor,db,ops){
    }
    default:throw err(400,'إجراء غير معروف');
   }
-  const now=new Date();
-  current.audit.push({at:now.toISOString(),by:personName(index,actor)||actor,action:input.action,target});
-  const week=new Date(today+'T00:00:00Z');
-  week.setUTCDate(week.getUTCDate()-week.getUTCDay());
-  current.weeks[week.toISOString().slice(0,10)]=measure(current.items,today);
+  record(current,index.workspaceTasks,personName(index,actor)||actor,input.action,[target]);
  });
  for(const id of removed){
   try{await storage('files/'+id+'.bin','DELETE');}catch{console.warn('Launch attachment cleanup failed');}
  }
- return json(res,200,{ok:true});
+ return json(res,200,{ok:true,...(linkedTaskId?{taskId:linkedTaskId}:{})});
 }

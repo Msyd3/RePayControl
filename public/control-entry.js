@@ -710,6 +710,7 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
     rows.replaceChildren();
     for (const task of tasks ?? []) {
       const row = rows.insertRow();
+      row.dataset.taskId = task.id;
       row.dataset.state = task.status;
       const title = document.createElement('button');
       title.type = 'button';
@@ -1094,6 +1095,17 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
   const canRefresh = () => !busy && !pending.size && !sheet.open && !dateSheet.open && !chat.open &&
     !rows.querySelector('input:focus,select:focus,textarea:focus,details[open]');
 
+  function focusRequestedTask(){
+    const id = /^#workspace\?task=([a-f0-9]{32})$/.exec(location.hash)?.[1];
+    const row = id && rows.querySelector('[data-task-id="' + id + '"]');
+    if(!row)return;
+    const url = new URL(location.href);
+    url.hash = '#workspace';
+    history.replaceState(null, '', url);
+    row.scrollIntoView({block:'center',inline:'nearest'});
+    row.querySelector('.workspace-task-title')?.focus({preventScroll:true});
+  }
+
   async function loadTasks() {
     if (board.hidden || document.hidden || refreshing || !canRefresh()) return;
     const initial = tasks === null;
@@ -1116,6 +1128,7 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
         add.disabled = false;
         report('');
       }
+      focusRequestedTask();
     } catch (error) {
       if (initial) report(error.message);
     } finally {
@@ -1251,20 +1264,23 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
   }
 
   const activeSection = () => {
-    if (teamOnly || (allowed && location.hash === '#workspace')) return 'workspace';
+    if (teamOnly || (allowed && /^#workspace(?:\?|$)/.test(location.hash))) return 'workspace';
     if (roomLink && location.hash === '#dataroom') return 'room';
     if (launchLink && location.hash === '#launch-readiness') return 'launch';
     return 'page';
   };
   const sync = () => {
     const next = activeSection();
-    if (next === section) return;
+    if (next === section) {
+      if(next === 'workspace')focusRequestedTask();
+      return;
+    }
     section = next;
     page.hidden = next !== 'page';
     board.hidden = next !== 'workspace';
     roomHost.hidden = next !== 'room';
     launchHost.hidden = next !== 'launch';
-    document.title = next === 'workspace' ? 'مساحة | OS' : next === 'room' ? 'غرفة البيانات | OS' : next === 'launch' ? 'جاهزية الإطلاق | OS' : pageTitle;
+    document.title = next === 'workspace' ? 'مساحة | OS' : next === 'room' ? 'غرفة البيانات | OS' : next === 'launch' ? 'الجدول الزمني | OS' : pageTitle;
     for (const [key, item] of [['page', currentLink], ['workspace', link], ['room', roomLink], ['launch', launchLink]]) {
       if (key === next) item?.setAttribute('aria-current', 'page');
       else item?.removeAttribute('aria-current');

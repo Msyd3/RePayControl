@@ -1,4 +1,4 @@
-import {handleLaunchReadiness} from './launch-readiness.mjs';
+import {handleLaunchReadiness,syncLaunchWorkspace} from './launch-readiness.mjs';
 import {execFile} from 'node:child_process';
 import {mkdir, mkdtemp, readFile, rm, stat, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -118,6 +118,13 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
  const err=(status,message)=>Object.assign(new Error(message),{status});
  const key=()=>createHash('sha256').update(env.DATAROOM_ENCRYPTION_KEY).digest();
  const assigned=task=>task.assignees??(task.assignee?[task.assignee]:[]);
+ function addWorkspaceTask(db,fields){
+  const tasks=db.workspaceTasks??=[];
+  if(tasks.length>=500)throw err(409,'بلغت الحد الأقصى للمهام');
+  const task={id:randomBytes(16).toString('hex'),status:'todo',due:'',description:'',assignee:'',...fields};
+  tasks.push(task);
+  return task;
+ }
  const teamPeople=db=>[ADMIN,...Object.values(db.invites)
   .filter(invite=>invite.email!==ADMIN&&invite.role==='team'&&isActiveInvite(invite))
   .map(invite=>invite.email)];
@@ -285,7 +292,7 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
   const s=session(req);const currentDb=await readIndex();const role=roleFor(currentDb,s.email);if(!role||role!==s.role)throw err(403,'انتهت أو ألغيت صلاحية الوصول');const admin=isAdmin(role);
   if(route==='logout'&&req.method==='POST'){sessions.delete((req.headers.authorization||'').slice(7));return json(res,200,{ok:true});}
   if(route==='launch-readiness'||route==='launch-readiness-file'){
-   return handleLaunchReadiness(req,res,url,role,s.email,currentDb,{json,err,mutate,storage,seal,body,cleanName,teamPeople,personName,
+   return handleLaunchReadiness(req,res,url,role,s.email,currentDb,{json,err,mutate,storage,seal,body,cleanName,teamPeople,personName,addWorkspaceTask,
     verifyAdmin:index=>{if(roleFor(index,s.email)!==s.role||!isAdmin(s.role))throw err(403,'غير مصرح لك');}});
   }
   if(route==='workspace-chat'||route==='workspace-file'){
@@ -391,15 +398,13 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
     if(roleFor(db,s.email)!==s.role||!isAdmin(s.role))throw err(403,'غير مصرح لك');
     const tasks=db.workspaceTasks??=[];
     if(input.action==='add'){
-     if(tasks.length>=500)throw err(409,'بلغت الحد الأقصى للمهام');
-     const task={id:randomBytes(16).toString('hex'),title:input.title.trim(),status:'todo',due:'',description:input.description??'',assignee:''};
-     tasks.push(task);
-     return task;
+     return addWorkspaceTask(db,{title:input.title.trim(),description:input.description??''});
     }
     if(input.action==='delete'){
      if(!Array.isArray(input.ids)||!input.ids.length||input.ids.length>500||input.ids.some(id=>typeof id!=='string'||!/^[a-f0-9]{32}$/.test(id)))throw err(400,'تحديد غير صالح');
      const ids=new Set(input.ids);
      db.workspaceTasks=tasks.filter(task=>!ids.has(task.id));
+     syncLaunchWorkspace(db,tasks.filter(task=>ids.has(task.id)),personName(db,s.email)||s.email,true);
      for(const id of ids){
       for(const message of db.workspaceMessages?.[id]??[])if(message.file)removedFiles.push(message.file.id);
       if(db.workspaceMessages)delete db.workspaceMessages[id];
@@ -415,6 +420,7 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
      const ids=[...new Set(input.ids)];
      if(ids.some(id=>!assignees.has(id)&&!previous.includes(id)))throw err(400,'المسؤول غير موجود');
      task.assignees=ids;
+     syncLaunchWorkspace(db,[task],personName(db,s.email)||s.email);
      return task;
     }
     if(input.action==='details'){
@@ -436,6 +442,7 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
      if(value&&!teamPeople(db).includes(value))throw err(400,'المسؤول غير موجود');
      task.assignees=value?[value]:[];
     }
+    if(['status','due','assignee'].includes(field))syncLaunchWorkspace(db,[task],personName(db,s.email)||s.email);
     return task;
    });
    for(const id of removedFiles){

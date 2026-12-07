@@ -2,9 +2,7 @@
 
 window.mountLaunchReadiness = (host, api) => {
   const states = {todo:'لم يبدأ',doing:'قيد التنفيذ',review:'قيد المراجعة',done:'مكتمل',blocked:'متوقف',na:'غير منطبق'};
-  const priorities = {low:'منخفضة',normal:'عادية',high:'عالية',critical:'حرجة'};
-  const partnerFields = {candidates:'الشركات المرشحة',contact:'بيانات التواصل',owner:'المسؤول',outreach:'حالة التواصل',offers:'العروض المقدمة',setupCost:'التكاليف التأسيسية',monthlyCost:'التكاليف الشهرية',transactionCost:'تكلفة العملية',requirements:'المتطلبات الفنية والتنظيمية',timeline:'مدة التكامل',contracts:'العقود',rating:'تقييم المزود',backup:'المزود البديل',decision:'القرار النهائي'};
-  const actions = {date:'تعديل موعد الإطلاق',section:'حفظ قسم',deleteSection:'حذف قسم',item:'حفظ متطلب',approve:'اعتماد الاكتمال',deleteItem:'حذف متطلب',upload:'إضافة مرفق',deleteUpload:'حذف مرفق'};
+  const actions = {date:'تعديل موعد الإطلاق',section:'حفظ قسم',deleteSection:'حذف قسم',item:'حفظ متطلب',approve:'اعتماد الاكتمال',deleteItem:'حذف متطلب',upload:'إضافة مرفق',deleteUpload:'حذف مرفق',editTask:'تحديث من المهام',unlinkTask:'فك ربط المهمة'};
   const views = {all:'الأقسام',critical:'المتطلبات الحرجة',late:'المتطلبات المتأخرة',timeline:'الخطة الزمنية',weekly:'التقدم الأسبوعي',audit:'سجل التعديلات'};
   const esc = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
   const option = (value,label,selected) => `<option value="${esc(value)}"${selected?' selected':''}>${esc(label)}</option>`;
@@ -33,7 +31,7 @@ window.mountLaunchReadiness = (host, api) => {
 
   function filteredItems(id){
     return rowsFor(id).filter(item=>
-        (!filters.owner||item.owners.includes(filters.owner))&&(!filters.status||item.status===filters.status)&&(!filters.priority||item.priority===filters.priority)&&
+        (!filters.owner||item.owners.includes(filters.owner))&&(!filters.status||item.status===filters.status)&&
         (!filters.q||item.title.toLowerCase().includes(filters.q.toLowerCase())));
   }
 
@@ -42,7 +40,7 @@ window.mountLaunchReadiness = (host, api) => {
     if(sectionId&&!section)sectionId='';
     const menu=buttons=>`<details class="launch-menu"><summary aria-label="خيارات">•••</summary><div>${buttons}</div></details>`;
     const heading=`${section?'<button type="button" class="launch-back" data-home>‹ كل الأقسام</button>':''}
-      <header class="launch-header"><h1>${esc(section?.title??'جاهزية الإطلاق')}</h1>
+      <header class="launch-header"><h1>${esc(section?.title??'الجدول الزمني')}</h1>
       <div>${section?'<button type="button" class="primary" data-add-item>إضافة متطلب</button>'+menu('<button type="button" data-section-edit>تعديل القسم</button>'):
       '<button type="button" class="primary" data-add-section>إضافة قسم</button>'+menu('<button type="button" data-date>موعد الإطلاق</button><button type="button" data-export>تصدير التقرير</button>')}</div></header>`;
     if(section){
@@ -50,8 +48,7 @@ window.mountLaunchReadiness = (host, api) => {
         <input name="q" type="search" aria-label="بحث في المتطلبات" placeholder="بحث في المتطلبات" value="${esc(filters.q)}">
         <details class="launch-menu"><summary>تصفية</summary><div>
         <label>المسؤول<select name="owner">${option('','الكل',!filters.owner)}${picker(data.people,[filters.owner])}</select></label>
-        <label>الحالة<select name="status">${option('','الكل',!filters.status)}${choices(states,filters.status)}</select></label>
-        <label>الأولوية<select name="priority">${option('','الكل',!filters.priority)}${choices(priorities,filters.priority)}</select></label></div></details></div>`+table(filteredItems(section.id));
+        <label>الحالة<select name="status">${option('','الكل',!filters.status)}${choices(states,filters.status)}</select></label></div></details></div>`+table(filteredItems(section.id));
       return;
     }
     const critical=data.items.filter(item=>item.critical&&outstanding(item));
@@ -79,7 +76,7 @@ window.mountLaunchReadiness = (host, api) => {
 
   async function load(){
     if(loading)return loading;
-    if(!data)content.textContent='جارٍ تحميل جاهزية الإطلاق…';
+    if(!data)content.textContent='جارٍ تحميل الجدول الزمني…';
     loading=api('launch-readiness').then(result=>{data=result;render();})
       .catch(error=>{content.replaceChildren();const p=document.createElement('p');p.textContent=error.message;content.append(p);})
       .finally(()=>{loading=null;});
@@ -92,42 +89,35 @@ window.mountLaunchReadiness = (host, api) => {
       <footer><p role="alert" class="workspace-sheet-error"></p><div class="workspace-sheet-actions"><button type="submit" class="primary">حفظ</button>${extra}</div></footer></form>`;
     const form=dialog.querySelector('form');
     const error=form.querySelector('[role=alert]');
-    const save=form.querySelector('[type=submit]');
+    const submitButtons=[...form.querySelectorAll('[type=submit]')];
     form.onsubmit=async event=>{
       event.preventDefault();
-      if(save.disabled)return;
+      if(submitButtons[0].disabled)return;
       if(!form.reportValidity())return;
-      save.disabled=true;
+      submitButtons.forEach(button=>{button.disabled=true;});
       error.textContent='';
-      try{await submit(new FormData(form));dialog.close();await load();}
+      try{
+        const result=await submit(new FormData(form),event.submitter);
+        dialog.close();
+        if(result?.taskId)location.hash=workspaceHash(result.taskId);
+        else await load();
+      }
       catch(e){error.textContent=e.message;}
-      finally{save.disabled=false;}
+      finally{submitButtons.forEach(button=>{button.disabled=false;});}
     };
     const close=dialog.querySelector('[data-close]');
     close.onclick=()=>dialog.close();
     if(!dialog.open)dialog.showModal();
     close.focus({preventScroll:true});
-    return error;
   }
   const field = (label,name,value='',type='text',spec='') => `<label>${label}<input name="${name}" type="${type}" value="${esc(value)}" ${spec}></label>`;
   const area = (label,name,value='',limit=3000) => `<label>${label}<textarea name="${name}" maxlength="${limit}" rows="2">${esc(value)}</textarea></label>`;
-  const selectField = (label,name,html) => `<label>${label}<select name="${name}">${html}</select></label>`;
   const dateField = (label,name,value) => `<div class="launch-date"><label>${label}<span>
     <input type="date" name="${name}" value="${esc(value)}" data-empty="${!value}">
     <span class="launch-date-placeholder" aria-hidden="true">اختر التاريخ</span></span></label>
     <button type="button" data-clear-date="${name}" aria-label="مسح ${label}" ${value?'':'hidden'}>×</button></div>`;
-  const selectionLabel = count => count ? 'المحدد '+count : 'اختيار';
-  function checkPicker(label,name,options,selected,key='name'){
-    const chosen=new Set(selected);
-    const entries=new Map(options.map(entry=>[entry.id,entry[key]]));
-    for(const id of chosen)if(!entries.has(id))entries.set(id,id);
-    const checks=[...entries].map(([id,title])=>`<label><input type="checkbox" name="${name}" value="${esc(id)}"${chosen.has(id)?' checked':''}><span>${esc(title)}</span></label>`).join('');
-    return `<details class="launch-picker"><summary><span>${label}</span><small>${selectionLabel(chosen.size)}</small></summary>
-      ${entries.size>8?`<input type="search" data-picker-search aria-label="بحث في ${label}" placeholder="بحث">`:''}
-      <div class="launch-picker-options">${checks||'<p>لا توجد خيارات متاحة</p>'}</div></details>`;
-  }
-  const attachmentsFor = files => files.map(file=>`<div class="launch-upload"><button type="button" data-download="${esc(file.id)}">${esc(file.name)}</button><button type="button" data-delete-upload="${esc(file.id)}">حذف</button></div>`).join('');
-  async function mutate(action,fields){await api('launch-readiness',{action,...fields});}
+  const workspaceHash = id => '#workspace?task='+encodeURIComponent(id);
+  function mutate(action,fields){return api('launch-readiness',{action,...fields});}
 
   function editSection(section){
     openEditor(section?'تعديل القسم':'إضافة قسم',field('اسم القسم','title',section?.title,'text','required maxlength="160"')+field('الاسم الإنجليزي','subtitle',section?.subtitle,'text','maxlength="160"'),
@@ -135,43 +125,17 @@ window.mountLaunchReadiness = (host, api) => {
   }
 
   function editItem(item){
-    const entry=item??{sectionId,owners:[],dependencies:[],fileIds:[],uploads:[],status:'todo',priority:'normal'};
-    const partner=entry.sectionId==='section-10'||entry.partner&&Object.keys(entry.partner).length;
-    const partners=partner?`<details><summary>سجل الشراكة</summary><div class="launch-fields">${Object.entries(partnerFields).map(([key,label])=>area(label,'partner-'+key,entry.partner?.[key],1000)).join('')}</div></details>`:'';
-    const attachments=entry.id?`<details class="launch-more"><summary>المرفقات</summary><div data-attachments>${attachmentsFor(entry.uploads)}</div><label>إضافة مرفق (حتى 5 م.ب)<input type="file" data-upload></label></details>`:'';
-    const fields=field('اسم المتطلب','title',entry.title,'text','required maxlength="200"')+area('الوصف','description',entry.description)
-      +`<div class="launch-fields launch-basics">${selectField('الحالة','status',choices(states,entry.status))}${dateField('تاريخ التسليم','due',entry.due)}</div>`
-      +checkPicker('المسؤولون','owners',data.people,entry.owners)
-      +`<details class="launch-more launch-advanced"><summary>تفاصيل إضافية</summary><div class="launch-advanced-fields">
-        <div class="launch-fields launch-basics">${selectField('الأولوية','priority',choices(priorities,entry.priority))}${dateField('تاريخ البداية','start',entry.start)}</div>`
-      +checkPicker('يعتمد على','dependencies',data.items.filter(other=>other.id!==entry.id),entry.dependencies,'title')
-      +checkPicker('ملفات من غرفة البيانات','fileIds',data.roomFiles,entry.fileIds)
-      +selectField('مهمة من مساحة','taskId',option('','—',!entry.taskId)+picker(data.tasks,[entry.taskId],'title'))
-      +area('معيار الاكتمال','criteria',entry.criteria)+area('الملاحظات','notes',entry.notes)
-      +`<label class="launch-check"><input type="checkbox" name="critical"${entry.critical?' checked':''}> يمنع الإطلاق إذا لم يكتمل</label>`
-      +partners+(entry.id?'<button type="button" class="launch-remove" data-delete-item>حذف المتطلب</button>':'')+'</div></details>'+attachments;
-    const approval=entry.status==='review'&&entry.reviewedBy!==data.actor?'<button type="button" data-approve>اعتماد الاكتمال</button>':'';
-    const error=openEditor(item?'تفاصيل المتطلب':'إضافة متطلب',fields,values=>{
-      const chosen=Object.fromEntries(values);
-      return mutate('item',{...chosen,id:entry.id,sectionId:entry.sectionId,critical:values.has('critical'),
-        owners:values.getAll('owners'),dependencies:values.getAll('dependencies'),fileIds:values.getAll('fileIds'),
-        partner:Object.fromEntries(Object.keys(partnerFields).map(key=>[key,chosen['partner-'+key]]))});
-    },approval);
+    const entry=item??{sectionId,status:'todo'};
+    const tracking=item?`<dl class="launch-task-meta"><div><dt>الحالة</dt><dd>${esc(states[entry.status])}</dd></div>
+      <div><dt>تاريخ التسليم</dt><dd><bdi>${esc(entry.due||'—')}</bdi></dd></div></dl>`:'';
+    const workspaceLink=entry.taskId?`<a class="launch-task-link" data-open-task href="${esc(workspaceHash(entry.taskId))}">فتح المهمة</a>`:'';
+    const remove=item?'<button type="button" class="launch-remove" data-delete-item>حذف المتطلب</button>':'';
+    const fields=field('اسم المتطلب','title',entry.title,'text','required maxlength="200"')+area('الوصف','description',entry.description)+tracking+workspaceLink+remove;
+    const taskButton=entry.taskId?'':'<button type="submit" class="launch-add-task" data-add-to-workspace>إضافة إلى المهام</button>';
+    openEditor(item?'تفاصيل المتطلب':'إضافة متطلب',fields,(values,button)=>mutate('item',{
+      ...Object.fromEntries(values),id:entry.id,sectionId:entry.sectionId,addToWorkspace:button?.hasAttribute('data-add-to-workspace')===true,
+    }),taskButton);
     dialog.dataset.item=entry.id??'';
-    if(entry.id)dialog.querySelector('[data-upload]').onchange=async event=>{
-      const input=event.target,file=input.files[0];
-      if(!file)return;
-      input.disabled=true;
-      try{
-        if(file.size>5*1024*1024)throw Error('الحد الأعلى للمرفق 5 م.ب');
-        const dataUrl=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('تعذر قراءة المرفق'));reader.readAsDataURL(file);});
-        await mutate('upload',{id:entry.id,name:file.name,data:dataUrl.split(',')[1]});
-        await load();
-        const updated=data.items.find(current=>current.id===entry.id);
-        if(updated&&dialog.open&&dialog.dataset.item===entry.id)dialog.querySelector('[data-attachments]').innerHTML=attachmentsFor(updated.uploads);
-      }catch(e){error.textContent=e.message;}
-      finally{input.disabled=false;input.value='';}
-    };
   }
 
   function download(blob,name){
@@ -181,9 +145,9 @@ window.mountLaunchReadiness = (host, api) => {
     setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
   function exportReport(){
-    const report=[['القسم','المتطلب','المسؤولون','الحالة','الأولوية','البداية','التسليم','حرج','الاعتمادات','الملاحظات','معيار الاكتمال']];
+    const report=[['القسم','المتطلب','المسؤولون','الحالة','البداية','التسليم','حرج','الاعتمادات','الملاحظات','معيار الاكتمال']];
     data.items.forEach(item=>report.push([
-      data.sections.find(section=>section.id===item.sectionId)?.title,item.title,ownerNames(item),states[item.status],priorities[item.priority],item.start,item.due,item.critical?'نعم':'لا',
+      data.sections.find(section=>section.id===item.sectionId)?.title,item.title,ownerNames(item),states[item.status],item.start,item.due,item.critical?'نعم':'لا',
       item.dependencies.map(id=>data.items.find(other=>other.id===id)?.title).filter(Boolean).join('، '),item.notes,item.criteria,
     ]));
     const csv=report.map(row=>row.map(value=>{const cell=String(value??'');return '"'+(/^[=+@\-\t\r]/.test(cell)?"'":'')+cell.replaceAll('"','""')+'"';}).join(',')).join('\r\n');
@@ -220,24 +184,12 @@ window.mountLaunchReadiness = (host, api) => {
     input.dataset.empty=String(!input.value);
     input.closest('.launch-date').querySelector('[data-clear-date]').hidden=!input.value;
   }
-  dialog.addEventListener('input',event=>{
-    const target=event.target;
-    if(target.type==='date')syncDate(target);
-    if(target.matches('[data-picker-search]')){
-      const query=target.value.trim().toLowerCase();
-      target.closest('.launch-picker').querySelectorAll('.launch-picker-options label').forEach(label=>{
-        label.hidden=!label.textContent.toLowerCase().includes(query);
-      });
-    }
-  });
-  dialog.addEventListener('change',event=>{
-    const target=event.target;
-    if(target.type==='date')syncDate(target);
-    const picker=target.closest('.launch-picker');
-    if(picker&&target.type==='checkbox')picker.querySelector('summary small').textContent=selectionLabel(picker.querySelectorAll(':checked').length);
+  for(const type of ['input','change'])dialog.addEventListener(type,event=>{
+    if(event.target.type==='date')syncDate(event.target);
   });
 
   dialog.addEventListener('click',async event=>{
+    if(event.target.closest('[data-open-task]'))dialog.close();
     const button=event.target.closest('button');
     if(!button||button.disabled)return;
     if(button.dataset.clearDate){
@@ -254,16 +206,9 @@ window.mountLaunchReadiness = (host, api) => {
     let action, payload;
     if(button.hasAttribute('data-delete-section')){action='deleteSection';payload={id:sectionId};}
     if(button.hasAttribute('data-delete-item')&&item){action='deleteItem';payload={id:item.id};}
-    if(button.hasAttribute('data-approve')&&item){action='approve';payload={id:item.id};}
-    if(button.dataset.deleteUpload&&item){action='deleteUpload';payload={id:item.id,fileId:button.dataset.deleteUpload};}
-    if(!action&&!button.dataset.download)return;
+    if(!action)return;
     button.disabled=true;
     try{
-      if(button.dataset.download&&item){
-        const file=item.uploads.find(entry=>entry.id===button.dataset.download);
-        if(file)download(await api('launch-readiness-file?item='+encodeURIComponent(item.id)+'&file='+encodeURIComponent(file.id),undefined,true),file.name);
-        return;
-      }
       if(action.startsWith('delete')&&!await window.confirmControlAction(action==='deleteSection'?'حذف القسم ومتطلباته؟':'تأكيد الحذف؟'))return;
       await mutate(action,payload);
       dialog.close();await load();
