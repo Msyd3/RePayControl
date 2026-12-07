@@ -249,7 +249,35 @@ for (const storageMode of ['shared', 'dedicated', 'attached']) test(storageMode 
  assert.equal((await call(launch,{action:'upload',id:entry.id,name:'proof.txt',data:Buffer.from('ready').toString('base64')},newAdmin.token)).status,200);
  const file=(await call(launch,undefined,newAdmin.token)).body.items.find(item=>item.id===entry.id).uploads[0];
  assert.equal((await call('launch-readiness-file?item='+entry.id+'&file='+file.id,undefined,promoted.token)).body.toString(),'ready');
-
+ const itemToSchedule=plan.items.find(item=>item.id!==entry.id&&item.status==='todo'&&item.id!==plan.items[1].id);
+ const linked=await call(launch,{action:'item',id:itemToSchedule.id,title:itemToSchedule.title,addToWorkspace:true},newAdmin.token);
+ assert.equal(linked.status,200);
+ const {taskId}=linked.body;
+ assert.match(taskId,/^[a-f0-9]{32}$/);
+ const retry=await call(launch,{action:'item',id:itemToSchedule.id,title:itemToSchedule.title,addToWorkspace:true},newAdmin.token);
+ assert.equal(retry.body.taskId,taskId);
+ const getItem=async ()=>(await call(launch,undefined,promoted.token)).body.items.find(item=>item.id===itemToSchedule.id);
+ assert.equal((await getItem()).taskId,taskId);
+ assert.equal((await call('workspace',{action:'assignees',id:taskId,ids:['m@repay.sa']},newAdmin.token)).status,200);
+ assert.deepEqual((await getItem()).owners,['m@repay.sa']);
+ assert.equal((await call('workspace',{action:'edit',id:taskId,field:'due',value:'2027-01-05'},newAdmin.token)).status,200);
+ assert.equal((await call('workspace',{action:'edit',id:taskId,field:'status',value:'progress'},newAdmin.token)).status,200);
+ assert.equal((await getItem()).due,'2027-01-05');
+ assert.equal((await getItem()).status,'doing');
+ assert.equal((await call('workspace',{action:'edit',id:taskId,field:'due',value:''},newAdmin.token)).status,200);
+ assert.equal((await call('workspace',{action:'edit',id:taskId,field:'status',value:'done'},newAdmin.token)).status,200);
+ const updated=(await call(launch,undefined,promoted.token)).body;
+ assert.equal(updated.summary.complete,2);
+ assert.equal(updated.audit.at(-1).action,'editTask');
+ assert.equal((await getItem()).due,'');
+ assert.equal((await call('workspace',{action:'delete',ids:[taskId]},newAdmin.token)).status,200);
+ const detached=await getItem();
+ assert.equal(detached.taskId,'');
+ assert.equal(detached.status,'done');
+ assert.equal((await call(launch,{action:'item',id:entry.id,title:entry.title},newAdmin.token)).status,200);
+ const preserved=(await call(launch,undefined,promoted.token)).body.items.find(item=>item.id===entry.id);
+ assert.equal(preserved.critical,true);
+ assert.equal(preserved.uploads[0].id,file.id);
 
  assert.equal((await login('viewer@example.com')).requiresPassword,true);
  assert.equal(await handle.controlAccess({headers:{authorization:'Bearer '+viewer.token}}),null);

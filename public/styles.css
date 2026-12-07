@@ -341,9 +341,9 @@ html:has(.control-layout:not([hidden])){background:#fff}
 .launch-content button.primary{background:#24272b;color:white}
 .launch-content button.launch-back{background:none;padding-inline:0;color:#575d66}
 .launch-menu{position:relative}
-.launch-menu summary,.launch-more summary,.launch-picker summary{cursor:pointer}
+.launch-menu summary,.launch-more summary{cursor:pointer}
 .launch-menu>summary{display:grid;place-items:center;list-style:none}
-.launch-menu>summary::-webkit-details-marker,.launch-picker>summary::-webkit-details-marker{display:none}
+.launch-menu>summary::-webkit-details-marker{display:none}
 .launch-menu>div{position:absolute;z-index:2;inset-inline-end:0;top:calc(100% + 4px);display:grid;gap:5px;min-width:155px;padding:7px;background:white;border:1px solid var(--border);border-radius:11px;box-shadow:0 4px 14px #0001}
 .launch-menu>div button{text-align:start;background:white}
 .launch-menu>div button:hover{background:#f3f4f5}
@@ -377,8 +377,6 @@ html:has(.control-layout:not([hidden])){background:#fff}
 .launch-filters{display:flex;gap:8px;margin-bottom:10px}
 .launch-filters label{display:grid;gap:4px}
 .launch-filters>input{flex:1}
-.launch-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr));gap:8px}
-.launch-basics{grid-template-columns:repeat(2,minmax(0,1fr))}
 .launch-filters :is(input,select),.launch-dialog :is(input:not([type=checkbox]),textarea,select){box-sizing:border-box;width:100%;min-width:0;max-width:100%;min-height:42px;padding:8px 10px;background:#edf0f2;border:0;border-radius:8px;font:inherit;font-size:16px}
 .launch-dialog{box-sizing:border-box;width:min(calc(100% - 24px),540px);max-width:none;max-height:calc(100dvh - 24px);padding:0;overflow:hidden;margin:auto}
 .launch-dialog form{display:flex;flex-direction:column;gap:0;max-height:calc(100dvh - 26px)}
@@ -391,18 +389,6 @@ html:has(.control-layout:not([hidden])){background:#fff}
 .launch-dialog-body{display:grid;gap:11px;min-height:0;min-width:0;overflow:auto;padding:13px 16px;overscroll-behavior:contain;scrollbar-width:thin}
 .launch-dialog-body label{min-width:0;gap:4px;font-size:14px}
 .launch-dialog-body textarea{resize:vertical}
-.launch-dialog .launch-more,.launch-picker{padding:8px 10px;background:#f6f7f8;border-radius:8px;min-width:0}
-.launch-dialog .launch-more>summary{padding-block:3px}
-.launch-advanced-fields{display:grid;gap:11px;padding-top:8px}
-.launch-picker{background:#edf0f2;font-size:14px}
-.launch-picker>summary{display:flex;justify-content:space-between;align-items:center;gap:6px;list-style:none;min-height:26px}
-.launch-picker>summary small{color:#515762}
-.launch-picker>input{margin-top:7px;background:white!important}
-.launch-picker-options{max-height:170px;overflow:auto;margin-top:6px;scrollbar-width:thin}
-.launch-picker-options label{display:flex;align-items:center;gap:8px;padding:6px 0;overflow-wrap:anywhere}
-.launch-picker-options label[hidden]{display:none}
-.launch-dialog input[type=checkbox]{width:17px;height:17px;flex:none;margin:0}
-.launch-dialog .launch-check{display:flex;align-items:center;gap:8px}
 .launch-date{position:relative;min-width:0}
 .launch-date label>span{position:relative;display:block;min-width:0}
 .launch-dialog input[type=date]{display:block;appearance:none;-webkit-appearance:none;text-align:start;padding-inline-end:33px}
@@ -413,9 +399,14 @@ html:has(.control-layout:not([hidden])){background:#fff}
 .launch-date input[data-empty=true]+.launch-date-placeholder{display:block}
 .launch-date button{position:absolute;inset-inline-end:3px;bottom:3px;width:33px;height:36px;border:0;border-radius:6px;background:#edf0f2}
 .launch-date button[hidden]{display:none}
+.launch-task-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0}
+.launch-task-meta>div{padding:9px 12px;background:#f5f6f7;border-radius:8px}
+.launch-task-meta dt{color:#62666d;font-size:13px}
+.launch-task-meta dd{margin:2px 0 0;font-size:14px}
+.launch-task-link{justify-self:start;color:#234378;font-size:14px}
+.launch-add-task{border:0;background:#eaecf0;font-size:14px}
 .launch-remove{justify-self:start;background:none;border:0;padding:5px 0;color:#9b352d}
-.launch-upload,.launch-weeks>div{display:flex;align-items:center;gap:8px;margin-block:6px}
-.launch-upload button{max-width:80%;overflow-wrap:anywhere}
+.launch-weeks>div{display:flex;align-items:center;gap:8px;margin-block:6px}
 .launch-weeks progress{max-width:360px}
 @media(max-width:600px){
  .launch-extra-column{display:none}
