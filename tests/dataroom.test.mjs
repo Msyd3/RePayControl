@@ -225,6 +225,31 @@ for (const storageMode of ['shared', 'dedicated', 'attached']) test(storageMode 
  assert.equal(extended.status,200);
  assert.ok(Date.parse(extended.body.invite.expiresAt)>Date.parse(after.expiresAt)+22*86400000);
  assert.equal(await handle.controlAccess({headers:{authorization:'Bearer '+promoted.token}}),'admin');
+ const launch='launch-readiness';
+ await call('invite',{email:'launch-viewer@example.com',role:'viewer',days:7},newAdmin.token);
+ const launchViewer=await login('launch-viewer@example.com');
+ assert.equal((await call(launch,undefined,launchViewer.token)).status,403);
+ assert.equal((await call(launch,{action:'date',launchDate:'2027-03-07'},launchViewer.token)).status,403);
+ assert.equal((await call(launch,{action:'date',launchDate:'2027-03-07'},undefined)).status,401);
+ const plan=(await call(launch,undefined,newAdmin.token)).body;
+ assert.equal(plan.sections.length,21);
+ assert.equal(plan.items.length,532);
+ assert.equal(plan.timeline.length,3);
+ const entry=plan.items.find(item=>item.critical);
+ assert.equal((await call(launch,{action:'item',...entry,status:'review'},newAdmin.token)).status,200);
+ assert.equal((await call(launch,{action:'approve',id:entry.id},newAdmin.token)).status,403);
+ assert.equal((await call(launch,{action:'approve',id:entry.id},promoted.token)).status,200);
+ assert.equal((await call(launch,{action:'item',...plan.items[1],status:'na'},promoted.token)).status,200);
+ const afterReview=(await call(launch,undefined,promoted.token)).body;
+ assert.equal(afterReview.summary.applicable,531);
+ assert.equal(afterReview.summary.complete,1);
+ assert.equal(afterReview.summary.ready,false);
+ assert.ok(Object.keys(afterReview.weeks).length);
+ assert.equal(afterReview.audit.at(-2).action,'approve');
+ assert.equal((await call(launch,{action:'upload',id:entry.id,name:'proof.txt',data:Buffer.from('ready').toString('base64')},newAdmin.token)).status,200);
+ const file=(await call(launch,undefined,newAdmin.token)).body.items.find(item=>item.id===entry.id).uploads[0];
+ assert.equal((await call('launch-readiness-file?item='+entry.id+'&file='+file.id,undefined,promoted.token)).body.toString(),'ready');
+
 
  assert.equal((await login('viewer@example.com')).requiresPassword,true);
  assert.equal(await handle.controlAccess({headers:{authorization:'Bearer '+viewer.token}}),null);

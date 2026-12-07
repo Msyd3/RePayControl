@@ -1,3 +1,4 @@
+import {handleLaunchReadiness} from './launch-readiness.mjs';
 import {execFile} from 'node:child_process';
 import {mkdir, mkdtemp, readFile, rm, stat, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -283,6 +284,10 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
   }
   const s=session(req);const currentDb=await readIndex();const role=roleFor(currentDb,s.email);if(!role||role!==s.role)throw err(403,'انتهت أو ألغيت صلاحية الوصول');const admin=isAdmin(role);
   if(route==='logout'&&req.method==='POST'){sessions.delete((req.headers.authorization||'').slice(7));return json(res,200,{ok:true});}
+  if(route==='launch-readiness'||route==='launch-readiness-file'){
+   return handleLaunchReadiness(req,res,url,role,s.email,currentDb,{json,err,mutate,storage,seal,body,cleanName,teamPeople,personName,
+    verifyAdmin:index=>{if(roleFor(index,s.email)!==s.role||!isAdmin(s.role))throw err(403,'غير مصرح لك');}});
+  }
   if(route==='workspace-chat'||route==='workspace-file'){
    const taskId=url.searchParams.get('task');
    const task=accessibleTask(currentDb,s,taskId);
