@@ -242,9 +242,12 @@ window.mountLaunchReadiness = (host, api) => {
     if(!button||button.disabled)return;
     if(button.dataset.clearDate){
       const input=button.previousElementSibling.querySelector('input');
-      input.value='';
-      syncDate(input);
-      input.focus();
+      // Recreate the input to clear WebKit's partially edited date segments as well as its value.
+      const empty=document.createElement('input');
+      empty.type='date';
+      empty.name=input.name;
+      input.replaceWith(empty);
+      syncDate(empty);
       return;
     }
     const item=data?.items.find(entry=>entry.id===dialog.dataset.item);
