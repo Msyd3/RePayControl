@@ -1183,6 +1183,16 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
     }
   };
 
+  const launchLink = inlineRoom && allowed && !teamOnly ? layout.querySelector('[data-launch-link]') : null;
+  const launchHost = document.createElement('main');
+  launchHost.id = 'launch-readiness';
+  launchHost.hidden = true;
+  let launch;
+  if (launchLink) {
+    launchLink.hidden = false;
+    layout.append(launchHost);
+    launch = window.mountLaunchReadiness(launchHost, api);
+  }
   const roomLink = inlineRoom ? layout.querySelector('[data-room-link]') : null;
   if (roomLink) {
     roomLink.href = '/#dataroom';
@@ -1243,6 +1253,7 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
   const activeSection = () => {
     if (teamOnly || (allowed && location.hash === '#workspace')) return 'workspace';
     if (roomLink && location.hash === '#dataroom') return 'room';
+    if (launchLink && location.hash === '#launch-readiness') return 'launch';
     return 'page';
   };
   const sync = () => {
@@ -1252,8 +1263,9 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
     page.hidden = next !== 'page';
     board.hidden = next !== 'workspace';
     roomHost.hidden = next !== 'room';
-    document.title = next === 'workspace' ? 'مساحة | OS' : next === 'room' ? 'غرفة البيانات | OS' : pageTitle;
-    for (const [key, item] of [['page', currentLink], ['workspace', link], ['room', roomLink]]) {
+    launchHost.hidden = next !== 'launch';
+    document.title = next === 'workspace' ? 'مساحة | OS' : next === 'room' ? 'غرفة البيانات | OS' : next === 'launch' ? 'جاهزية الإطلاق | OS' : pageTitle;
+    for (const [key, item] of [['page', currentLink], ['workspace', link], ['room', roomLink], ['launch', launchLink]]) {
       if (key === next) item?.setAttribute('aria-current', 'page');
       else item?.removeAttribute('aria-current');
     }
@@ -1262,13 +1274,14 @@ window.setupWorkspace = (layout, page, api, allowed, inlineRoom = false, teamOnl
       void loadTasks();
       refreshTimer = setInterval(loadTasks, 15000);
     }
+    if (next === 'launch') void launch.activate();
     if (next === 'room') {
       if (room) room.activate();
       else void loadRoom();
     }
   };
   const plainClick = event => event.button === 0 && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
-  for (const [key, item, hash] of [['page', currentLink, ''], ['workspace', link, '#workspace'], ['room', roomLink, '#dataroom']]) {
+  for (const [key, item, hash] of [['page', currentLink, ''], ['workspace', link, '#workspace'], ['room', roomLink, '#dataroom'], ['launch', launchLink, '#launch-readiness']]) {
     item?.addEventListener('click', event => {
       if (!plainClick(event)) return;
       event.preventDefault();
