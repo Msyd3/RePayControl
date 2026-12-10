@@ -184,6 +184,7 @@ $('#export').addEventListener('click',async()=>{if(!state.report||state.exportin
   $('#control-layout').hidden=false;
   $('#app').hidden=false;
   window.setupWorkspace($('#control-layout'), $('#app'), (route, data, asBlob) => api('/api/dataroom/' + route, data === undefined ? undefined : {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)}, asBlob), !readOnly||teamOnly, !teamOnly, teamOnly);
+  if(!readOnly)window.setupAgentLab?.(api);
   if(!teamOnly)await load();
  }catch(error){
   if(error.message==='سجّل الدخول مجددًا'){

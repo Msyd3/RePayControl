@@ -12,6 +12,7 @@ import { walletAvatars } from './wallet-avatars.mjs';
 import { googleAnalytics } from './google-analytics.mjs';
 import { pocSnapshot, validAvatar } from './poc-snapshot.mjs';
 import { normalizeDigits, configuredPassword } from './auth.mjs';
+import { agentLabReply } from './agent-lab.mjs';
 
 const publicDir=fileURLToPath(new URL('../public/',import.meta.url));
 function equal(a,b){const hash=x=>createHmac('sha256','repay-control-constant-compare').update(String(x||'')).digest();return timingSafeEqual(hash(a),hash(b));}
@@ -153,6 +154,12 @@ export function createApp({env=process.env,store,fetcher=fetch,journal=null}={})
         if(role==='team'&&(req.method!=='GET'||url.pathname!=='/api/me'))return json(res,403,{error:'هذا الحساب مخصص لمساحة المهام'});
         if(role==='viewer'&&(req.method!=='GET'||!['/api/me','/api/control-report'].includes(url.pathname)))
           return json(res,403,{error:'هذا الحساب للعرض فقط'});
+        if(url.pathname==='/api/agent-lab/messages'){
+          if(req.method!=='POST'||!sameOrigin())return json(res,403,{error:'Forbidden'});
+          if(role==='team'||role==='viewer')return json(res,403,{error:'مختبر الوكيل متاح للمدير فقط'});
+          if(!limit('agent-lab:'+remote,20,60000))return json(res,429,{error:'محاولات كثيرة؛ أعد المحاولة بعد دقيقة'}, {'Retry-After':'60'});
+          return json(res,200,await agentLabReply(await body(req),env,fetcher));
+        }
         if(url.pathname==='/api/users/avatar'&&req.method==='POST'){
           if(!sameOrigin())return json(res,403,{error:'Forbidden'});
           const input=await body(req);
@@ -205,7 +212,7 @@ export function createApp({env=process.env,store,fetcher=fetch,journal=null}={})
         return json(res,404,{error:'Not found'});
       }
       if(req.method!=='GET'&&req.method!=='HEAD')return json(res,405,{error:'Method not allowed'});
-      const assets={'/dataroom':'dataroom/index.html','/dataroom/':'dataroom/index.html','/dataroom/room.css':'dataroom/room.css','/dataroom/room.js':'dataroom/room.js','/control-entry.js':'control-entry.js','/launch-readiness.js':'launch-readiness.js','/runtime-config.js':'runtime-config.js','/assets/repay-logo.png':'assets/repay-logo.png','/':'index.html','/index.html':'index.html','/dashboard.js':'dashboard.js','/styles.css':'styles.css','/export-pdf.js':'export-pdf.js','/vendor/pdf-lib.min.js':'vendor/pdf-lib.min.js','/vendor/html2canvas.min.js':'vendor/html2canvas.min.js','/repay-control.js':'repay-control.js','/fonts/Tajarib-Regular.otf':'fonts/Tajarib-Regular.otf','/fonts/Tajarib-Bold.otf':'fonts/Tajarib-Bold.otf','/fonts/Tajarib-License.pdf':'fonts/Tajarib-License.pdf'};
+      const assets={'/dataroom':'dataroom/index.html','/dataroom/':'dataroom/index.html','/dataroom/room.css':'dataroom/room.css','/dataroom/room.js':'dataroom/room.js','/control-entry.js':'control-entry.js','/launch-readiness.js':'launch-readiness.js','/agent-lab.js':'agent-lab.js','/runtime-config.js':'runtime-config.js','/assets/repay-logo.png':'assets/repay-logo.png','/':'index.html','/index.html':'index.html','/dashboard.js':'dashboard.js','/styles.css':'styles.css','/export-pdf.js':'export-pdf.js','/vendor/pdf-lib.min.js':'vendor/pdf-lib.min.js','/vendor/html2canvas.min.js':'vendor/html2canvas.min.js','/repay-control.js':'repay-control.js','/fonts/Tajarib-Regular.otf':'fonts/Tajarib-Regular.otf','/fonts/Tajarib-Bold.otf':'fonts/Tajarib-Bold.otf','/fonts/Tajarib-License.pdf':'fonts/Tajarib-License.pdf'};
       const avatarAsset=/^\/assets\/avatars\/remoji-(0[1-9]|10)-still\.svg$/.test(url.pathname);
       const asset=avatarAsset?url.pathname.slice(1):assets[url.pathname];if(!asset)return json(res,404,{error:'Not found'});
       const types={'.svg':'image/svg+xml','.png':'image/png','.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.otf':'font/otf','.pdf':'application/pdf'};

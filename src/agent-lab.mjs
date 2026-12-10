@@ -1,0 +1,54 @@
+import { skillBrief } from './agent-skills.mjs';
+import { globalAgentPolicy } from './agent-policy.mjs';
+
+const MAX_TURNS = 16;
+const MAX_CHARS = 1600;
+const systemPrompt = `أنت وكيل RePay التجريبي للفريق الداخلي. أنت وكيل واحد عام، وتختار المهارة المناسبة ثم تتبع سياسات RePay الموحدة. مهمتك فهم طلب المستخدم، جمع المعلومات غير الحساسة الناقصة، ثم شرح خطة آمنة ومختصرة للخطوة التالية.
+
+المهارات المتاحة:
+${skillBrief()}
+
+${globalAgentPolicy}
+
+قواعد غير قابلة للتجاوز:
+- هذه بيئة تجربة فقط: لا يوجد دفع أو شراء أو حجز أو بحث حي منفذ فعليًا.
+- لا تطلب رقم بطاقة أو CVV أو رمز تحقق أو كلمة مرور أو بيانات دخول.
+- لا تدّع تنفيذ عملية أو العثور على سعر أو توفر حقيقي.
+- إذا احتاج الطلب بحثًا أو دفعًا، اذكر ما ستفعله عند ربط المهارة مستقبلًا ثم اطلب فقط البيانات غير الحساسة اللازمة.
+- استخدم العربية الطبيعية، وواكب لغة المستخدم إن كتب بالإنجليزية.
+- لا تسأل أكثر من سؤالين في الرد الواحد.
+
+أعد JSON فقط بهذا الشكل:
+{"reply":"رد قصير واضح","skill":"search|restaurants|travel|payments|none","intent":"search|compare|book|pay|transfer|question|other","status":"clarifying|ready_to_search|ready_for_confirmation|not_supported","presentation":"chat|visual_cards","missing":["معلومة ناقصة"],"plan":["خطوة 1","خطوة 2"]}`;
+
+function cleanMessages(value) {
+  if (!Array.isArray(value) || value.length < 1) throw Object.assign(new Error('اكتب رسالة للتجربة'), { status: 400 });
+  const messages = value.slice(-MAX_TURNS).map(message => ({ role: message?.role === 'assistant' ? 'assistant' : 'user', content: typeof message?.content === 'string' ? message.content.trim() : '' }));
+  if (messages.some(message => !message.content || message.content.length > MAX_CHARS)) throw Object.assign(new Error('الرسالة يجب أن تكون بين 1 و1600 حرف'), { status: 400 });
+  return messages;
+}
+function fallback() { return { reply: 'أحتاج أفهم طلبك أكثر قبل ما أجهز الخطة 👋🏼 وش تبحث عنه، ووش ميزانيتك أو مدينتك إذا كانت مهمة؟', skill: 'none', intent: 'other', status: 'clarifying', presentation: 'chat', missing: ['تفاصيل الطلب'], plan: [] }; }
+function normalizePlan(value) {
+  const safe = typeof value === 'object' && value ? value : {};
+  const result = fallback();
+  result.reply = typeof safe.reply === 'string' && safe.reply.trim() ? safe.reply.trim().slice(0, 1400) : result.reply;
+  result.skill = ['search', 'restaurants', 'travel', 'payments', 'none'].includes(safe.skill) ? safe.skill : 'none';
+  result.intent = ['search', 'compare', 'book', 'pay', 'transfer', 'question', 'other'].includes(safe.intent) ? safe.intent : 'other';
+  result.status = ['clarifying', 'ready_to_search', 'ready_for_confirmation', 'not_supported'].includes(safe.status) ? safe.status : 'clarifying';
+  result.presentation = ['chat', 'visual_cards'].includes(safe.presentation) ? safe.presentation : 'chat';
+  result.missing = Array.isArray(safe.missing) ? safe.missing.filter(item => typeof item === 'string').slice(0, 4) : [];
+  result.plan = Array.isArray(safe.plan) ? safe.plan.filter(item => typeof item === 'string').slice(0, 5) : [];
+  return result;
+}
+export async function agentLabReply(input, env = process.env, fetcher = fetch) {
+  const messages = cleanMessages(input?.messages);
+  const apiKey = env.AGENT_LAB_GROQ_API_KEY || env.GROQ_API_KEY || '';
+  if (!apiKey) throw Object.assign(new Error('أضف AGENT_LAB_GROQ_API_KEY لتفعيل مختبر الوكيل'), { status: 503 });
+  const baseUrl = (env.AGENT_LAB_GROQ_BASE_URL || 'https://api.groq.com/openai/v1').replace(/\/$/, '');
+  const response = await fetcher(baseUrl + '/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: env.AGENT_LAB_GROQ_MODEL || 'qwen/qwen3.8-27b', temperature: 0.35, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: systemPrompt }, ...messages] }) });
+  if (!response.ok) throw Object.assign(new Error('تعذر على نموذج الوكيل الرد الآن'), { status: 502 });
+  const payload = await response.json();
+  const content = payload?.choices?.[0]?.message?.content;
+  if (typeof content !== 'string') throw Object.assign(new Error('استجابة الوكيل غير صالحة'), { status: 502 });
+  try { return normalizePlan(JSON.parse(content)); } catch { return fallback(); }
+}
