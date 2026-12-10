@@ -159,7 +159,10 @@ export function createApp({env=process.env,store,fetcher=fetch,journal=null}={})
           if(req.method!=='POST'||!sameOrigin())return json(res,403,{error:'Forbidden'});
           if(role==='team'||role==='viewer')return json(res,403,{error:'مختبر الوكيل متاح للمدير فقط'});
           if(!limit('agent-lab:'+remote,20,60000))return json(res,429,{error:'محاولات كثيرة؛ أعد المحاولة بعد دقيقة'}, {'Retry-After':'60'});
-          return json(res,200,await agentLabReply(await body(req),env,fetcher,store.agentStudio()));
+          const input=await body(req);
+          // Unsaved Studio edits are safe to preview in chat without becoming
+          // production behavior until the manager explicitly saves them.
+          return json(res,200,await agentLabReply(input,env,fetcher,normalizeAgentStudio(input.studio ?? store.agentStudio())));
         }
         if(url.pathname==='/api/agent-studio'){
           if(role==='team'||role==='viewer')return json(res,403,{error:'إدارة الوكيل متاحة للمدير فقط'});
