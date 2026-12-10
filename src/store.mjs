@@ -3,6 +3,7 @@ import { createHmac } from 'node:crypto';
 import { initializeReport, controlReport, saveProfiles, insertProfiles, reasons } from './report.mjs';
 import { websiteEngagement } from './website-engagement.mjs';
 import { initializeLeads, appendLeadSnapshot } from './leads.mjs';
+import { defaultAgentStudio, normalizeAgentStudio } from './agent-studio.mjs';
 
 export const projects = ['wallet', 'business', 'poc'];
 export const browserEvents = new Set(['page_view','click','outbound_click','download','form_start','form_submit','scroll','engagement','performance','js_error','api_request']);
@@ -53,6 +54,7 @@ export class Store {
     initializeLeads(this.db);
     this.db.exec('CREATE TABLE IF NOT EXISTS user_avatars (waitlistNumber INTEGER PRIMARY KEY, avatarId TEXT NOT NULL, version TEXT NOT NULL)');
     this.db.exec('CREATE TABLE IF NOT EXISTS recovered_reports (capturedAt TEXT PRIMARY KEY, payload TEXT NOT NULL)');
+    this.db.exec('CREATE TABLE IF NOT EXISTS agent_studio_config (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL, updatedAt TEXT NOT NULL)');
     this.insert=this.db.prepare(`INSERT OR IGNORE INTO events(${['id','project','name','visitor','session','user','path','target','referrer','device','browser','campaign','source','medium','metric','value','duration','status','amountMinor','trusted','ts','entity','reasonCode','component'].join(',')}) VALUES(${Array(24).fill('?').join(',')})`);
     this.purge();
   }
@@ -83,6 +85,16 @@ export class Store {
   insertRecoveredReports(rows){
     const insert=this.db.prepare('INSERT OR IGNORE INTO recovered_reports(capturedAt,payload) VALUES(?,?)');
     for(const row of rows)insert.run(row.capturedAt,JSON.stringify(row));
+  }
+  agentStudio(){
+    const row=this.db.prepare('SELECT payload FROM agent_studio_config WHERE id=1').get();
+    if(!row)return defaultAgentStudio();
+    try{return normalizeAgentStudio(JSON.parse(row.payload));}catch{return defaultAgentStudio();}
+  }
+  saveAgentStudio(config){
+    const safe=normalizeAgentStudio(config);
+    this.db.prepare('INSERT INTO agent_studio_config(id,payload,updatedAt) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,updatedAt=excluded.updatedAt').run(JSON.stringify(safe),new Date().toISOString());
+    return safe;
   }
   report(from,to){
     const report=appendLeadSnapshot(controlReport(this,from,to),this);
