@@ -42,10 +42,15 @@ function normalizePlan(value) {
 }
 export async function agentLabReply(input, env = process.env, fetcher = fetch) {
   const messages = cleanMessages(input?.messages);
-  const apiKey = env.AGENT_LAB_GROQ_API_KEY || env.GROQ_API_KEY || '';
-  if (!apiKey) throw Object.assign(new Error('أضف AGENT_LAB_GROQ_API_KEY لتفعيل مختبر الوكيل'), { status: 503 });
-  const baseUrl = (env.AGENT_LAB_GROQ_BASE_URL || 'https://api.groq.com/openai/v1').replace(/\/$/, '');
-  const response = await fetcher(baseUrl + '/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: env.AGENT_LAB_GROQ_MODEL || 'qwen/qwen3.8-27b', temperature: 0.35, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: systemPrompt }, ...messages] }) });
+  // The lab speaks the OpenAI-compatible protocol. The chosen model host is
+  // configuration, so changing providers never changes an agent skill or UI.
+  const protocol = env.AGENT_MODEL_PROTOCOL || 'openai-compatible';
+  const apiKey = env.AGENT_MODEL_API_KEY || '';
+  const baseUrl = (env.AGENT_MODEL_BASE_URL || '').replace(/\/$/, '');
+  const model = env.AGENT_MODEL_NAME || '';
+  if (protocol !== 'openai-compatible') throw Object.assign(new Error('بروتوكول النموذج غير مدعوم في المختبر حاليًا'), { status: 503 });
+  if (!apiKey || !baseUrl || !model) throw Object.assign(new Error('أكمل AGENT_MODEL_API_KEY و AGENT_MODEL_BASE_URL و AGENT_MODEL_NAME لتفعيل مختبر الوكيل'), { status: 503 });
+  const response = await fetcher(baseUrl + '/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ model, temperature: 0.35, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: systemPrompt }, ...messages] }) });
   if (!response.ok) throw Object.assign(new Error('تعذر على نموذج الوكيل الرد الآن'), { status: 502 });
   const payload = await response.json();
   const content = payload?.choices?.[0]?.message?.content;
