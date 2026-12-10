@@ -1,5 +1,6 @@
 import { skillBrief } from './agent-skills.mjs';
 import { globalAgentPolicy } from './agent-policy.mjs';
+import { normalizeAgentStudio, studioPrompt } from './agent-studio.mjs';
 
 const MAX_TURNS = 16;
 const MAX_CHARS = 1600;
@@ -40,17 +41,18 @@ function normalizePlan(value) {
   result.plan = Array.isArray(safe.plan) ? safe.plan.filter(item => typeof item === 'string').slice(0, 5) : [];
   return result;
 }
-export async function agentLabReply(input, env = process.env, fetcher = fetch) {
+export async function agentLabReply(input, env = process.env, fetcher = fetch, studio = undefined) {
   const messages = cleanMessages(input?.messages);
   // The lab speaks the OpenAI-compatible protocol. The chosen model host is
   // configuration, so changing providers never changes an agent skill or UI.
-  const protocol = env.AGENT_MODEL_PROTOCOL || 'openai-compatible';
+  const config = normalizeAgentStudio(studio);
+  const protocol = config.model.protocol || env.AGENT_MODEL_PROTOCOL || 'openai-compatible';
   const apiKey = env.AGENT_MODEL_API_KEY || '';
-  const baseUrl = (env.AGENT_MODEL_BASE_URL || '').replace(/\/$/, '');
-  const model = env.AGENT_MODEL_NAME || '';
+  const baseUrl = (config.model.baseUrl || env.AGENT_MODEL_BASE_URL || '').replace(/\/$/, '');
+  const model = config.model.name || env.AGENT_MODEL_NAME || '';
   if (protocol !== 'openai-compatible') throw Object.assign(new Error('بروتوكول النموذج غير مدعوم في المختبر حاليًا'), { status: 503 });
   if (!apiKey || !baseUrl || !model) throw Object.assign(new Error('أكمل AGENT_MODEL_API_KEY و AGENT_MODEL_BASE_URL و AGENT_MODEL_NAME لتفعيل مختبر الوكيل'), { status: 503 });
-  const response = await fetcher(baseUrl + '/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ model, temperature: 0.35, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: systemPrompt }, ...messages] }) });
+  const response = await fetcher(baseUrl + '/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ model, temperature: 0.35, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: systemPrompt + '\n\nإعدادات الاستديو الحالية:\n' + studioPrompt(config) }, ...messages] }) });
   if (!response.ok) throw Object.assign(new Error('تعذر على نموذج الوكيل الرد الآن'), { status: 502 });
   const payload = await response.json();
   const content = payload?.choices?.[0]?.message?.content;

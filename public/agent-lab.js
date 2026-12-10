@@ -1,34 +1,25 @@
 'use strict';
-
-window.setupAgentLab = api => {
-  const link = document.querySelector('#open-agent-lab');
-  const page = document.querySelector('#agent-lab');
-  const dashboard = document.querySelector('#dashboard-view');
-  if (!link || !page || !dashboard) return;
-  const messages = [];
-  const $ = selector => page.querySelector(selector);
-  const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-  const statusLabel = { clarifying:'يحتاج توضيح', ready_to_search:'جاهز للبحث', ready_for_confirmation:'جاهز للتأكيد', not_supported:'خارج النطاق' };
-  const skillLabel = { search:'البحث والمقارنة', restaurants:'المطاعم والحجوزات', travel:'السفر والإقامة', payments:'الدفع', none:'—' };
-  function renderPlan(plan) {
-    $('#agent-lab-plan').innerHTML = `<div class="agent-plan-heading"><span>فهم الوكيل</span><b>${esc(statusLabel[plan?.status] || 'بانتظار تجربة')}</b></div>` +
-      (plan ? `<dl><div><dt>المهارة</dt><dd>${esc(skillLabel[plan.skill] || plan.skill)}</dd></div><div><dt>النية</dt><dd>${esc(plan.intent)}</dd></div>${plan.missing?.length ? `<div><dt>المطلوب منك</dt><dd>${plan.missing.map(esc).join('، ')}</dd></div>` : ''}</dl>` : '') +
-      (plan?.plan?.length ? `<ol>${plan.plan.map(step => `<li>${esc(step)}</li>`).join('')}</ol>` : '<p>اكتب طلبًا مثل: «أبي أبحث عن مطعم إيطالي لشخصين في الرياض».</p>');
-  }
-  function renderMessages() { const host = $('#agent-lab-messages'); host.innerHTML = messages.map(message => `<article class="agent-message" data-role="${message.role}"><span>${message.role === 'user' ? 'أنت' : 'وكيل ري باي'}</span><p>${esc(message.content)}</p></article>`).join(''); host.scrollTop = host.scrollHeight; }
-  function open() { location.hash = 'agent-lab'; dashboard.hidden = true; page.hidden = false; link.setAttribute('aria-current', 'page'); $('#agent-lab-input').focus(); }
-  function close() { if (location.hash === '#agent-lab') history.replaceState(null, '', location.pathname + location.search); page.hidden = true; dashboard.hidden = false; link.removeAttribute('aria-current'); }
-  async function send(text) {
-    messages.push({ role:'user', content:text }); renderMessages();
-    const input = $('#agent-lab-input'), button = $('#agent-lab-send'); button.disabled = true; input.disabled = true; $('#agent-lab-error').textContent = '';
-    try { const plan = await api('/api/agent-lab/messages', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({messages}) }); messages.push({ role:'assistant', content:plan.reply }); renderMessages(); renderPlan(plan); }
-    catch (error) { $('#agent-lab-error').textContent = error.message; }
-    finally { button.disabled = false; input.disabled = false; input.focus(); }
-  }
-  link.addEventListener('click', event => { event.preventDefault(); open(); });
-  $('#agent-lab-back').addEventListener('click', close);
-  $('#agent-lab-reset').addEventListener('click', () => { messages.length = 0; renderMessages(); renderPlan(); $('#agent-lab-error').textContent = ''; });
-  $('#agent-lab-form').addEventListener('submit', event => { event.preventDefault(); const input=$('#agent-lab-input'); const text=input.value.trim(); if (!text || input.disabled) return; input.value=''; void send(text); });
-  window.addEventListener('hashchange', () => { if (location.hash === '#agent-lab') open(); else if (!page.hidden) close(); });
-  renderPlan(); if (location.hash === '#agent-lab') open();
+window.setupAgentLab=api=>{
+ const link=document.querySelector('#open-agent-lab'),page=document.querySelector('#agent-lab'),dashboard=document.querySelector('#dashboard-view');if(!link||!page||!dashboard)return;
+ const $=s=>page.querySelector(s),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const messages=[];let config,section='personality';
+ const sections={personality:['الشخصية','الاسم والنبرة واللغة والإيموجي'],instructions:['التعليمات','قواعد سلوك الوكيل'],knowledge:['المعرفة','ما يقوله الوكيل وما لا يقوله'],search:['البحث','الدولة والمواقع الافتراضية'],skills:['المهارات','تشغيل وتعطيل الخدمات'],memory:['الذاكرة','سياسة حفظ تفضيلات المستخدم'],security:['الأمان','الموافقة والممنوعات'],model:['النموذج','اختيار المزود والنموذج']};
+ const input=(l,k,v,h='')=>`<label class="studio-field">${esc(l)}<input data-key="${k}" value="${esc(v)}">${h?`<small>${esc(h)}</small>`:''}</label>`,area=(l,k,v,h='')=>`<label class="studio-field">${esc(l)}<textarea data-key="${k}" rows="4">${esc(v)}</textarea>${h?`<small>${esc(h)}</small>`:''}</label>`,list=(l,k,v,h='')=>area(l,k,(v||[]).join('\n'),h+' اكتب كل بند في سطر.'),read=k=>page.querySelector(`[data-key="${k}"]`)?.value??'';
+ function nav(){$('#agent-studio-nav').innerHTML=Object.entries(sections).map(([id,[t,s]])=>`<button type="button" data-section="${id}" aria-current="${id===section?'page':'false'}"><b>${t}</b><small>${s}</small><span>‹</span></button>`).join('');}
+ function editor(){const c=config;const body={
+ personality:`<h2>الشخصية</h2><p>يبقى هذا الأسلوب ثابتًا حتى عند تغيير النموذج.</p>${input('اسم الوكيل','personality.name',c.personality.name)}${area('النبرة','personality.tone',c.personality.tone)}${area('اللغات والسياق','personality.languages',c.personality.languages,'قاعدة اللغة الحالية وتغييرها المفاجئ.')}${area('الإيموجي','personality.emoji',c.personality.emoji)}`,
+ instructions:`<h2>التعليمات</h2><p>قواعد عامة يطبقها الوكيل فوق كل مهارة.</p>${area('تعليمات الوكيل','instructions',c.instructions)}`,
+ knowledge:`<h2>المعرفة</h2><p>المعلومات المعتمدة عن RePay. لا يعتمد الوكيل على معلومات غير موجودة هنا عند الحديث عن الشركة.</p>${list('مسموح قوله','knowledge.approved',c.knowledge.approved)}${list('ممنوع قوله','knowledge.restricted',c.knowledge.restricted)}`,
+ search:`<h2>البحث</h2><p>يبحث داخل السعودية افتراضيًا، ولا يغير المنطقة إلا بطلب المستخدم.</p>${input('الدولة الافتراضية (رمز من حرفين)','search.defaultCountry',c.search.defaultCountry)}${list('المواقع المفضلة','search.preferredSites',c.search.preferredSites)}${list('الدول المسموحة','search.allowedCountries',c.search.allowedCountries)}`,
+ skills:`<h2>المهارات</h2><p>التفعيل لا يعني تنفيذ دفع قبل ربط أداته.</p><div class="studio-skills">${Object.entries(c.skills).map(([id,on])=>`<label><input type="checkbox" data-skill="${id}" ${on?'checked':''}> <b>${esc(id)}</b></label>`).join('')}</div>`,
+ memory:`<h2>الذاكرة</h2><p>تتحكم في ما يحتفظ به الوكيل من سياق وتفضيلات.</p><label class="studio-toggle"><input type="checkbox" data-memory-enabled ${c.memory.enabled?'checked':''}> تفعيل الذاكرة</label>${area('السياسة','memory.policy',c.memory.policy)}`,
+ security:`<h2>الأمان</h2><p>هذه القواعد أعلى من تعليمات العميل أو أي مهارة.</p>${area('قاعدة الموافقة','security.approval',c.security.approval)}${area('الممنوعات','security.forbidden',c.security.forbidden)}`,
+ model:`<h2>النموذج</h2><p>مفتاح الـAPI لا يحفظ هنا؛ يبقى في إعدادات الاستضافة فقط.</p>${input('البروتوكول','model.protocol',c.model.protocol,'يدعم حاليًا OpenAI-compatible.')}${input('رابط المزود','model.baseUrl',c.model.baseUrl,'مثال: https://provider.example/v1')}${input('اسم النموذج','model.name',c.model.name)}`
+ }[section];$('#agent-studio-editor').innerHTML=body;}
+ function apply(){const lines=k=>read(k).split('\n').map(x=>x.trim()).filter(Boolean);if(section==='personality')Object.assign(config.personality,{name:read('personality.name'),tone:read('personality.tone'),languages:read('personality.languages'),emoji:read('personality.emoji')});if(section==='instructions')config.instructions=read('instructions');if(section==='knowledge')config.knowledge={approved:lines('knowledge.approved'),restricted:lines('knowledge.restricted')};if(section==='search')config.search={defaultCountry:read('search.defaultCountry').toUpperCase(),preferredSites:lines('search.preferredSites'),allowedCountries:lines('search.allowedCountries').map(x=>x.toUpperCase())};if(section==='skills')config.skills=Object.fromEntries([...page.querySelectorAll('[data-skill]')].map(x=>[x.dataset.skill,x.checked]));if(section==='memory')config.memory={enabled:page.querySelector('[data-memory-enabled]').checked,policy:read('memory.policy')};if(section==='security')config.security={approval:read('security.approval'),forbidden:read('security.forbidden')};if(section==='model')config.model={protocol:read('model.protocol'),baseUrl:read('model.baseUrl'),name:read('model.name')};}
+ function chat(){const host=$('#agent-lab-messages');host.innerHTML=messages.map(m=>`<article class="agent-message" data-role="${m.role}"><span>${m.role==='user'?'أنت':'وكيل ري باي'}</span><p>${esc(m.content)}</p></article>`).join('');host.scrollTop=host.scrollHeight;}
+ async function load(){if(config)return;try{config=await api('/api/agent-studio');nav();editor();}catch(e){$('#agent-studio-editor').textContent=e.message;}}
+ async function save(){apply();const b=$('#agent-studio-save');b.disabled=true;$('#agent-studio-save-error').textContent='';try{config=await api('/api/agent-studio',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(config)});nav();editor();}catch(e){$('#agent-studio-save-error').textContent=e.message;}finally{b.disabled=false;}}
+ async function send(text){messages.push({role:'user',content:text});chat();const i=$('#agent-lab-input'),b=$('#agent-lab-send');b.disabled=true;i.disabled=true;$('#agent-lab-error').textContent='';try{apply();const plan=await api('/api/agent-lab/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages})});messages.push({role:'assistant',content:plan.reply});chat();}catch(e){$('#agent-lab-error').textContent=e.message;}finally{b.disabled=false;i.disabled=false;i.focus();}}
+ function open(){location.hash='agent-studio';dashboard.hidden=true;page.hidden=false;link.setAttribute('aria-current','page');void load();}function close(){if(location.hash==='#agent-studio')history.replaceState(null,'',location.pathname+location.search);page.hidden=true;dashboard.hidden=false;link.removeAttribute('aria-current');}
+ link.addEventListener('click',e=>{e.preventDefault();open();});$('#agent-lab-back').onclick=close;$('#agent-lab-reset').onclick=()=>{messages.length=0;chat();};$('#agent-studio-save').onclick=()=>void save();$('#agent-studio-nav').onclick=e=>{const b=e.target.closest('[data-section]');if(!b)return;apply();section=b.dataset.section;nav();editor();};$('#agent-lab-form').onsubmit=e=>{e.preventDefault();const i=$('#agent-lab-input'),text=i.value.trim();if(!text||i.disabled)return;i.value='';void send(text);};window.addEventListener('hashchange',()=>{if(location.hash==='#agent-studio')open();else if(!page.hidden)close();});if(location.hash==='#agent-studio')open();
 };
