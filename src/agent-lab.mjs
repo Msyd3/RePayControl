@@ -5,6 +5,10 @@ import { webSearch } from './web-search.mjs';
 
 const MAX_TURNS = 16;
 const MAX_CHARS = 1600;
+// Sector skills share one research adapter. A restaurant/travel/shopping
+// request must never silently stop just because the model selected its more
+// specific skill instead of the generic "search" label.
+const SEARCHABLE_SKILLS = new Set(['search', 'restaurants', 'travel', 'events', 'shopping']);
 const systemPrompt = `أنت وكيل RePay التجريبي للفريق الداخلي. أنت وكيل واحد عام، وتختار المهارة المناسبة ثم تتبع سياسات RePay الموحدة. مهمتك فهم طلب المستخدم، جمع المعلومات غير الحساسة الناقصة، ثم تنفيذ بحث موثّق أو شرح خطة آمنة ومختصرة للخطوة التالية.
 
 المهارات المتاحة:
@@ -16,7 +20,7 @@ ${globalAgentPolicy}
 - هذه بيئة تجربة: لا يوجد دفع أو شراء أو حجز أو إرسال رسالة منفذ فعليًا. البحث يصبح حيًا فقط بعد أن تعيد status = ready_to_search.
 - لا تطلب رقم بطاقة أو CVV أو رمز تحقق أو كلمة مرور أو بيانات دخول.
 - لا تدّع تنفيذ عملية أو العثور على سعر أو توفر حقيقي قبل أن تصل لك نتائج أداة البحث.
-- إذا كان الطلب يحتاج بحثًا (مطاعم، سفر، فعاليات، تسوق أو مقارنة) وكانت معلوماته كافية، اجعل skill = search وstatus = ready_to_search واملأ searchQuery بعبارة البحث فقط. إن كانت ناقصة اسأل عنها أولاً.
+- إذا كان الطلب يحتاج بحثًا وكانت معلوماته كافية، اختر المهارة القطاعية المناسبة (restaurants أو travel أو events أو shopping) أو search للبحث العام، واجعل status = ready_to_search واملأ searchQuery بعبارة البحث فقط. إن كانت ناقصة اسأل عنها أولاً.
 - للكتابة والترجمة والتلخيص وتحليل الميزانية من أرقام أو نص مرسل، أجب مباشرة ولا تدّع الوصول إلى ملفات أو حسابات غير مرفقة.
 - استخدم العربية الطبيعية، وواكب لغة المستخدم إن كتب بالإنجليزية.
 - لا تسأل أكثر من سؤالين في الرد الواحد.
@@ -62,7 +66,7 @@ export async function agentLabReply(input, env = process.env, fetcher = fetch, s
   if (typeof content !== 'string') throw Object.assign(new Error('استجابة الوكيل غير صالحة'), { status: 502 });
   let plan;
   try { plan = normalizePlan(JSON.parse(content)); } catch { return fallback(); }
-  if (plan.skill === 'search' && plan.status === 'ready_to_search') {
+  if (SEARCHABLE_SKILLS.has(plan.skill) && plan.status === 'ready_to_search') {
     const search = await webSearch({ query: plan.searchQuery || messages.at(-1).content, country: config.search.defaultCountry }, env, fetcher);
     plan.search = search;
     if (search.state === 'complete') {

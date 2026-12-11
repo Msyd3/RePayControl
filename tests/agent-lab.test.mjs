@@ -36,3 +36,27 @@ test('search skill stays provider-neutral while Firecrawl is an adapter', async 
   assert.equal(result.search.results[0].title, 'مطعم تجريبي');
   assert.equal(calls.length, 2);
 });
+
+test('sector research skills execute the same live search contract', async () => {
+  const calls = [];
+  const result = await agentLabReply({ messages:[{ role:'user', content:'أبي فندق في جدة نهاية الأسبوع' }] }, {
+    AGENT_MODEL_API_KEY:'test-key', AGENT_MODEL_BASE_URL:'https://model.example/v1', AGENT_MODEL_NAME:'test-model',
+    WEB_SEARCH_PROVIDER:'firecrawl', WEB_SEARCH_API_KEY:'search-key',
+  }, async (url, options) => {
+    calls.push(url);
+    if (url.includes('model.example')) return new Response(JSON.stringify({ choices:[{ message:{ content:JSON.stringify({ reply:'أبحث عن خيارات مناسبة 🏨', skill:'travel', intent:'compare', status:'ready_to_search', presentation:'visual_cards', searchQuery:'فنادق جدة نهاية الأسبوع', missing:[], plan:[] }) } }] }), { status:200 });
+    return new Response(JSON.stringify({ data:{ web:[{ title:'فندق تجريبي', url:'https://hotel.example', description:'خيار في جدة' }] } }), { status:200 });
+  });
+  assert.equal(result.skill, 'travel');
+  assert.equal(result.search.state, 'complete');
+  assert.equal(result.search.results[0].title, 'فندق تجريبي');
+  assert.equal(calls.length, 2);
+});
+
+test('agent lab accepts a bounded non-financial assistant skill', async () => {
+  const result = await agentLabReply({ messages:[{ role:'user', content:'ترجم لي هذه الجملة للإنجليزية' }] }, {
+    AGENT_MODEL_API_KEY:'test-key', AGENT_MODEL_BASE_URL:'https://model.example/v1', AGENT_MODEL_NAME:'test-model',
+  }, async () => new Response(JSON.stringify({ choices:[{ message:{ content:JSON.stringify({ reply:'أكيد، أرسل الجملة.', skill:'writing', intent:'question', status:'clarifying', presentation:'chat', missing:['الجملة'], plan:[] }) } }] }), { status:200 }));
+  assert.equal(result.skill, 'writing');
+  assert.deepEqual(result.missing, ['الجملة']);
+});
