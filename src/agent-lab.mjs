@@ -1,6 +1,7 @@
 import { skillBrief } from './agent-skills.mjs';
 import { globalAgentPolicy } from './agent-policy.mjs';
 import { normalizeAgentStudio, studioPrompt } from './agent-studio.mjs';
+import { webSearch } from './web-search.mjs';
 
 const MAX_TURNS = 16;
 const MAX_CHARS = 1600;
@@ -12,15 +13,15 @@ ${skillBrief()}
 ${globalAgentPolicy}
 
 قواعد غير قابلة للتجاوز:
-- هذه بيئة تجربة فقط: لا يوجد دفع أو شراء أو حجز أو بحث حي منفذ فعليًا.
+- هذه بيئة تجربة: لا يوجد دفع أو شراء أو حجز منفذ فعليًا. البحث لا يصبح حيًا إلا بعد أن تعيد status = ready_to_search.
 - لا تطلب رقم بطاقة أو CVV أو رمز تحقق أو كلمة مرور أو بيانات دخول.
-- لا تدّع تنفيذ عملية أو العثور على سعر أو توفر حقيقي.
-- إذا احتاج الطلب بحثًا أو دفعًا، اذكر ما ستفعله عند ربط المهارة مستقبلًا ثم اطلب فقط البيانات غير الحساسة اللازمة.
+- لا تدّع تنفيذ عملية أو العثور على سعر أو توفر حقيقي قبل أن تصل لك نتائج أداة البحث.
+- إذا كانت معلومات البحث كافية، اجعل skill = search وstatus = ready_to_search واملأ searchQuery بعبارة البحث فقط. إن كانت ناقصة اسأل عنها أولاً.
 - استخدم العربية الطبيعية، وواكب لغة المستخدم إن كتب بالإنجليزية.
 - لا تسأل أكثر من سؤالين في الرد الواحد.
 
 أعد JSON فقط بهذا الشكل:
-{"reply":"رد قصير واضح","skill":"search|restaurants|travel|payments|none","intent":"search|compare|book|pay|transfer|question|other","status":"clarifying|ready_to_search|ready_for_confirmation|not_supported","presentation":"chat|visual_cards","missing":["معلومة ناقصة"],"plan":["خطوة 1","خطوة 2"]}`;
+{"reply":"رد قصير واضح","skill":"search|restaurants|travel|payments|none","intent":"search|compare|book|pay|transfer|question|other","status":"clarifying|ready_to_search|ready_for_confirmation|not_supported","presentation":"chat|visual_cards","searchQuery":"عبارة البحث أو فارغ","missing":["معلومة ناقصة"],"plan":["خطوة 1","خطوة 2"]}`;
 
 function cleanMessages(value) {
   if (!Array.isArray(value) || value.length < 1) throw Object.assign(new Error('اكتب رسالة للتجربة'), { status: 400 });
@@ -28,7 +29,7 @@ function cleanMessages(value) {
   if (messages.some(message => !message.content || message.content.length > MAX_CHARS)) throw Object.assign(new Error('الرسالة يجب أن تكون بين 1 و1600 حرف'), { status: 400 });
   return messages;
 }
-function fallback() { return { reply: 'أحتاج أفهم طلبك أكثر قبل ما أجهز الخطة 👋🏼 وش تبحث عنه، ووش ميزانيتك أو مدينتك إذا كانت مهمة؟', skill: 'none', intent: 'other', status: 'clarifying', presentation: 'chat', missing: ['تفاصيل الطلب'], plan: [] }; }
+function fallback() { return { reply: 'أحتاج أفهم طلبك أكثر قبل ما أجهز الخطة 👋🏼 وش تبحث عنه، ووش ميزانيتك أو مدينتك إذا كانت مهمة؟', skill: 'none', intent: 'other', status: 'clarifying', presentation: 'chat', searchQuery: '', missing: ['تفاصيل الطلب'], plan: [] }; }
 function normalizePlan(value) {
   const safe = typeof value === 'object' && value ? value : {};
   const result = fallback();
@@ -37,6 +38,7 @@ function normalizePlan(value) {
   result.intent = ['search', 'compare', 'book', 'pay', 'transfer', 'question', 'other'].includes(safe.intent) ? safe.intent : 'other';
   result.status = ['clarifying', 'ready_to_search', 'ready_for_confirmation', 'not_supported'].includes(safe.status) ? safe.status : 'clarifying';
   result.presentation = ['chat', 'visual_cards'].includes(safe.presentation) ? safe.presentation : 'chat';
+  result.searchQuery = typeof safe.searchQuery === 'string' ? safe.searchQuery.trim().slice(0, 500) : '';
   result.missing = Array.isArray(safe.missing) ? safe.missing.filter(item => typeof item === 'string').slice(0, 4) : [];
   result.plan = Array.isArray(safe.plan) ? safe.plan.filter(item => typeof item === 'string').slice(0, 5) : [];
   return result;
@@ -57,5 +59,17 @@ export async function agentLabReply(input, env = process.env, fetcher = fetch, s
   const payload = await response.json();
   const content = payload?.choices?.[0]?.message?.content;
   if (typeof content !== 'string') throw Object.assign(new Error('استجابة الوكيل غير صالحة'), { status: 502 });
-  try { return normalizePlan(JSON.parse(content)); } catch { return fallback(); }
+  let plan;
+  try { plan = normalizePlan(JSON.parse(content)); } catch { return fallback(); }
+  if (plan.skill === 'search' && plan.status === 'ready_to_search') {
+    const search = await webSearch({ query: plan.searchQuery || messages.at(-1).content, country: config.search.defaultCountry }, env, fetcher);
+    plan.search = search;
+    if (search.state === 'complete') {
+      plan.presentation = 'visual_cards';
+      if (!search.results.length) plan.reply = 'ما لقيت نتائج موثقة مطابقة الآن. تبي أوسع البحث أو نغيّر المدينة؟';
+    } else if (search.state === 'not_configured') {
+      plan.reply = 'مهارة البحث جاهزة، لكن مزوّد البحث لم يُفعّل في بيئة التشغيل بعد.';
+    }
+  }
+  return plan;
 }
