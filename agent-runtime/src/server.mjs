@@ -6,6 +6,7 @@ import { runOpenClaw } from './openclaw.mjs';
 const port = Number(process.env.PORT || 8787);
 const token = process.env.AGENT_RUNTIME_TOKEN || '';
 const binary = process.env.OPENCLAW_BIN || 'openclaw';
+const host = process.env.AGENT_RUNTIME_HOST || '127.0.0.1';
 
 function json(res, status, value) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -42,4 +43,4 @@ http.createServer(async (req, res) => {
   } catch (error) {
     return json(res, error.status || 502, { error: error.message || 'Runtime failed' });
   }
-}).listen(port, '127.0.0.1');
+}).listen(port, host);

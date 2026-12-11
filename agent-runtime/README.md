@@ -10,6 +10,6 @@ This is a private, provider-neutral boundary between RePay channels and an agent
 
 ## Initial configuration
 
-Set these only in the runtime environment: `AGENT_RUNTIME_TOKEN`, the model provider credentials required by OpenClaw, and `OPENCLAW_BIN` only if the binary has a non-default path. Bind this service privately; it listens on loopback by default.
+Set these only in the runtime environment: `GROQ_API_KEY`, `OPENCLAW_GATEWAY_TOKEN`, `AGENT_RUNTIME_TOKEN`, and `OPENCLAW_BIN` only if the binary has a non-default path. `AGENT_RUNTIME_HOST` remains loopback by default; use a private network where available, or bind a protected Tarout ingress only for the initial test.
 
 The first deployment must use a dedicated persistent volume for OpenClaw's workspace and sessions. Do not enable OpenClaw's own WhatsApp channel: RePay's Meta channel remains the sole customer-facing sender.

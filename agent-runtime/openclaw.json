@@ -1,0 +1,25 @@
+{
+  "gateway": {
+    "mode": "local",
+    "bind": "loopback",
+    "auth": { "mode": "token" }
+  },
+  "agents": {
+    "defaults": {
+      "workspace": "/app/workspace",
+      "model": { "primary": "groq/qwen/qwen3.6-27b" },
+      "tools": {
+        "deny": ["exec", "process", "write", "edit", "apply_patch", "browser", "gateway", "cron", "sessions_spawn"]
+      }
+    },
+    "entries": [
+      {
+        "id": "repay",
+        "workspace": "/app/workspace",
+        "tools": {
+          "deny": ["exec", "process", "write", "edit", "apply_patch", "browser", "gateway", "cron", "sessions_spawn"]
+        }
+      }
+    ]
+  }
+}
