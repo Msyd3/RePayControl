@@ -101,6 +101,19 @@ export function createApp({env=process.env,store,fetcher=fetch,journal=null}={})
     const remote=req.socket.remoteAddress||'unknown';
     const sameOrigin=()=>{if(!origin)return false;if(adminFrontendOrigins.has(origin))return true;try{return new URL(origin).host===req.headers.host;}catch{return false;}};
     try{
+      // Channel adapters (WhatsApp today, other RePay channels later) use this
+      // narrow server-to-server boundary. Meta never receives prompts, source
+      // lists, model settings, or provider secrets.
+      if(url.pathname==='/api/agent-channel/messages'){
+        const token=(req.headers.authorization||'').startsWith('Bearer ')?req.headers.authorization.slice(7):'';
+        if(req.method!=='POST'||!env.AGENT_CHANNEL_TOKEN||!equal(token,env.AGENT_CHANNEL_TOKEN))return json(res,403,{error:'Forbidden'});
+        if(!limit('agent-channel:'+remote,40,60000))return json(res,429,{error:'Too many requests'},{'Retry-After':'60'});
+        const input=await body(req);
+        const messages=Array.isArray(input?.messages)?input.messages:[];
+        const plan=await agentLabReply({messages},env,fetcher,store.agentStudio());
+        const results=plan.search?.state==='complete'&&Array.isArray(plan.search.results)?plan.search.results.slice(0,3).map(({title,url,domain})=>({title,url,domain})):[];
+        return json(res,200,{reply:plan.reply,results});
+      }
       if(url.pathname.startsWith('/api/dataroom/'))return await dataRoom(req,res,url,json,sameOrigin);
       if(url.pathname==='/health')return json(res,200,{status:'ok'});
       if(url.pathname==='/api/wallet/avatars'){
