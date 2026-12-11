@@ -2,8 +2,13 @@
 // becoming separate agents, so conversation, policy and approval stay uniform.
 export const agentSkills = [
   { id: 'search', name: 'البحث والمقارنة', status: 'ready', defaultRegion: 'SA', presentation: 'visual_cards', description: 'يبحث عبر مزوّد قابل للاستبدال داخل السعودية افتراضيًا، ويعرض نتائج موثقة كبطاقات.' },
-  { id: 'restaurants', name: 'المطاعم والحجوزات', status: 'planned', description: 'يجمع الوقت والمدينة وعدد الأشخاص قبل ربط مزود الحجز.' },
-  { id: 'travel', name: 'السفر والإقامة', status: 'planned', description: 'يجمع الوجهة والتواريخ والمسافرين قبل ربط مزودي السفر.' },
+  { id: 'restaurants', name: 'المطاعم', status: 'ready', description: 'يبحث ويقارن المطاعم والتوصيل داخل السعودية؛ لا ينفذ حجزًا أو طلبًا.' },
+  { id: 'travel', name: 'السفر والإقامة', status: 'ready', description: 'يبحث ويقارن الرحلات والفنادق؛ لا ينفذ الحجز أو الدفع.' },
+  { id: 'events', name: 'الفعاليات', status: 'ready', description: 'يبحث عن الفعاليات والتذاكر ومعلومات المنظم؛ لا يشتري التذاكر.' },
+  { id: 'shopping', name: 'التسوّق', status: 'ready', description: 'يقارن المنتجات والأسعار والمتاجر؛ لا يضيف للسلة أو يشتري.' },
+  { id: 'writing', name: 'الكتابة والترجمة', status: 'ready', description: 'يكتب ويراجع ويترجم بالنبرة واللغة التي يطلبها المستخدم.' },
+  { id: 'summaries', name: 'التلخيص', status: 'ready', description: 'يلخّص النصوص والمحتوى الذي يرسله المستخدم؛ رفع وتحليل الملفات سيضاف لاحقًا.' },
+  { id: 'budget', name: 'الميزانية', status: 'ready', description: 'ينظم الأرقام التي يشاركها المستخدم ويقارن الخيارات؛ لا يصل للحسابات البنكية.' },
   { id: 'payments', name: 'الدفع', status: 'planned', description: 'ينشئ طلب دفع ثم يطلب موافقة صريحة؛ لا يحتفظ ببيانات البطاقة.' },
 ];
 

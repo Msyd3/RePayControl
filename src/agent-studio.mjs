@@ -1,5 +1,5 @@
 import { agentSkills } from './agent-skills.mjs';
-import { companyKnowledge } from './agent-policy.mjs';
+import { companyKnowledge, trustedSaudiSources } from './agent-policy.mjs';
 
 const maxText = (value, limit) => typeof value === 'string' ? value.trim().slice(0, limit) : '';
 const list = (value, limit, itemLimit) => Array.isArray(value) ? value.map(item => maxText(item, itemLimit)).filter(Boolean).slice(0, limit) : [];
@@ -14,9 +14,9 @@ export const defaultAgentStudio = () => ({
     languages: 'يفهم العربية والإنجليزية والمزج بينهما. يرد بلغة آخر رسالة، ويغيّر اللغة فورًا دون فقدان السياق.',
     emoji: 'استخدم إيموجي واحدًا أو اثنين فقط عندما يخدمان المعنى.',
   },
-  instructions: 'افهم الهدف قبل اقتراح التنفيذ. اسأل فقط عن المعلومات الناقصة. لا تدّع تنفيذ بحث أو دفع أو حجز قبل أن تعمل المهارة فعليًا.',
+  instructions: 'افهم الهدف قبل اقتراح التنفيذ. اسأل فقط عن المعلومات الناقصة. ابحث في مصادر موثوقة داخل السعودية افتراضيًا، واعرض مصدر كل معلومة متغيرة. لا تدّع تنفيذ دفع أو حجز أو طلب أو إرسال رسالة. إذا احتاج الطلب حسابًا، اشرح للمستخدم ما يحتاج ربطه ولماذا.',
   knowledge: { approved: [...companyKnowledge], restricted: ['لا تذكر أي تفاصيل داخلية أو مفاتيح أو بيانات مستخدمين أو خطط غير معلنة.'] },
-  search: { defaultCountry: 'SA', preferredSites: [], allowedCountries: ['SA'] },
+  search: { defaultCountry: 'SA', preferredSites: [...trustedSaudiSources], allowedCountries: ['SA'] },
   skills: Object.fromEntries(agentSkills.map(skill => [skill.id, skill.status === 'ready'])),
   memory: { enabled: true, policy: 'تذكّر تفضيلات المستخدم المفيدة فقط بعد موافقته. لا تحفظ بيانات بطاقات أو رموز أو كلمات مرور.' },
   security: { approval: 'أي دفع أو حجز أو تحويل يحتاج ملخصًا واضحًا وموافقة صريحة من المستخدم قبل التنفيذ.', forbidden: 'لا تطلب رقم البطاقة أو CVV أو رمز التحقق أو كلمة المرور أو بيانات الدخول.' },
@@ -43,7 +43,7 @@ export function normalizeAgentStudio(raw) {
     },
     instructions: maxText(input.instructions, 8000) || fallback.instructions,
     knowledge: { approved: list(knowledge.approved, 60, 700), restricted: list(knowledge.restricted, 60, 700) },
-    search: { defaultCountry: /^[A-Z]{2}$/.test(search.defaultCountry) ? search.defaultCountry : 'SA', preferredSites: list(search.preferredSites, 40, 160), allowedCountries: list(search.allowedCountries, 20, 2).filter(country => /^[A-Z]{2}$/.test(country)) || ['SA'] },
+    search: { defaultCountry: /^[A-Z]{2}$/.test(search.defaultCountry) ? search.defaultCountry : fallback.search.defaultCountry, preferredSites: list(search.preferredSites, 40, 160).length ? list(search.preferredSites, 40, 160) : fallback.search.preferredSites, allowedCountries: list(search.allowedCountries, 20, 2).filter(country => /^[A-Z]{2}$/.test(country)) || fallback.search.allowedCountries },
     skills: Object.fromEntries(agentSkills.map(skill => [skill.id, skills[skill.id] === true])),
     memory: { enabled: memory.enabled !== false, policy: maxText(memory.policy, 1200) || fallback.memory.policy },
     security: { approval: maxText(security.approval, 1200) || fallback.security.approval, forbidden: maxText(security.forbidden, 1200) || fallback.security.forbidden },
@@ -67,7 +67,7 @@ ${s.knowledge.approved.map(item => `- ${item}`).join('\n') || '- لا توجد �
 معلومات ممنوع قولها:
 ${s.knowledge.restricted.map(item => `- ${item}`).join('\n') || '- لا توجد قيود إضافية.'}
 
-البحث: افتراضيًا ${s.search.defaultCountry}. المواقع المفضلة: ${s.search.preferredSites.join('، ') || 'خدمات تعمل في الدولة الافتراضية'}. الدول المسموح بها: ${s.search.allowedCountries.join('، ')}.
+البحث: افتراضيًا ${s.search.defaultCountry}. المصادر ذات الأولوية: ${s.search.preferredSites.join('، ') || 'خدمات تعمل في الدولة الافتراضية'}. الدول المسموح بها: ${s.search.allowedCountries.join('، ')}. لا تعتبر أي نتيجة تأكيدًا للحجز أو الشراء.
 
 المهارات المفعلة:
 ${enabledSkills}
