@@ -11,7 +11,7 @@ on:
       api_origin:
         description: Verified HTTPS origin of the separately deployed RePayControl API
         required: false
-        default: https://repay-control-api.onrender.com
+        default: https://repaycontrol-trlhqd.tarout.app
         type: string
 permissions:
   contents: read
@@ -30,7 +30,7 @@ jobs:
           node-version: 24
       - run: node scripts/build-pages.mjs --frontend-only
         env:
-          CONTROL_API_ORIGIN: ${{ inputs.api_origin || 'https://repay-control-api.onrender.com' }}
+          CONTROL_API_ORIGIN: ${{ inputs.api_origin || 'https://repaycontrol-trlhqd.tarout.app' }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist-pages
