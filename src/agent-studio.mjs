@@ -17,7 +17,7 @@ export const defaultAgentStudio = () => ({
   instructions: 'افهم الهدف قبل اقتراح التنفيذ. اسأل فقط عن المعلومات الناقصة. لا تدّع تنفيذ بحث أو دفع أو حجز قبل أن تعمل المهارة فعليًا.',
   knowledge: { approved: [...companyKnowledge], restricted: ['لا تذكر أي تفاصيل داخلية أو مفاتيح أو بيانات مستخدمين أو خطط غير معلنة.'] },
   search: { defaultCountry: 'SA', preferredSites: [], allowedCountries: ['SA'] },
-  skills: Object.fromEntries(agentSkills.map(skill => [skill.id, skill.status === 'sandbox'])),
+  skills: Object.fromEntries(agentSkills.map(skill => [skill.id, skill.status === 'ready'])),
   memory: { enabled: true, policy: 'تذكّر تفضيلات المستخدم المفيدة فقط بعد موافقته. لا تحفظ بيانات بطاقات أو رموز أو كلمات مرور.' },
   security: { approval: 'أي دفع أو حجز أو تحويل يحتاج ملخصًا واضحًا وموافقة صريحة من المستخدم قبل التنفيذ.', forbidden: 'لا تطلب رقم البطاقة أو CVV أو رمز التحقق أو كلمة المرور أو بيانات الدخول.' },
 });
