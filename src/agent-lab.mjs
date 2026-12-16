@@ -2,7 +2,7 @@ import { skillBrief } from './agent-skills.mjs';
 import { globalAgentPolicy } from './agent-policy.mjs';
 import { quickAnswer, replyLanguage, redactMessage, safePreferences, preferenceLabels } from './agent-answers.mjs';
 import { webSearch, readPublicPage } from './web-search.mjs';
-import { groundedResearch, sportsRequest } from './research-answer.mjs';
+import { groundedResearch, sportsRequest, sportsSearch } from './research-answer.mjs';
 
 const MAX_TURNS = 24;
 const MAX_CHARS = 2400;
@@ -134,9 +134,9 @@ export async function agentLabReply(input, env = process.env, fetcher = fetch, c
   // synthesize actual information from verified snippets/pages.
   if(sports?.query||news){
     let search;
-    try{search=await webSearch({query:sports?.query||current,country:'SA',global:true,news},env,fetcher);}catch{search={state:'unavailable',results:[]};}
+    try{search=sports?.query?await sportsSearch(sports.query,env,fetcher):await webSearch({query:current,country:'SA',global:true,news},env,fetcher);}catch{search={state:'unavailable',results:[]};}
     if(search.state!=='complete'||!search.results.length)return simpleReply(english?'I couldn’t verify that from live sources right now.':'ما قدرت أتحقق من المعلومة من المصادر الحية الآن، جرّب مرة ثانية.');
-    const grounded=await groundedResearch({question:sports?.query||current,results:search.results,language,sports:!!sports,news,deadline},env,fetcher);
+    const grounded=await groundedResearch({question:sports?.query||current,results:search.results,language,sports:!!sports,news,deadline,officialDomains:search.officialDomains||[]},env,fetcher);
     return {...simpleReply(grounded.reply,'ready_to_search'),skill:'search',intent:'search',search:{...search,results:grounded.results}};
   }
   const publicLink = current.match(/https:\/\/[^\s<>"'،]+/i)?.[0]?.replace(/[.,؛)]+$/,'');

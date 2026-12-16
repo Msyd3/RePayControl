@@ -174,3 +174,24 @@ test('ambiguous sports question asks for teams without making up a fixture',asyn
   const r=await agentLabReply({messages:[{role:'user',content:'متى المباراة؟'}]}, {}, ()=>{throw Error('unexpected external request')});
   assert.match(r.reply,/مباراة|فريق/);
 });
+test('official club or league fixture takes priority over conflicting aggregators',async()=>{
+  const env={AGENT_MODEL_API_KEY:'test',AGENT_MODEL_BASE_URL:'https://model.example/v1',AGENT_MODEL_NAME:'test',WEB_SEARCH_PROVIDER:'firecrawl',WEB_SEARCH_API_KEY:'test'};
+  const calls=[];
+  const r=await agentLabReply({messages:[{role:'user',content:'متى مباراة الهلال القادمة؟'}]},env,async(url,opt)=>{
+    const body=JSON.parse(opt.body); calls.push({url,body});
+    if(url.includes('model.example')){
+      const evidence=JSON.parse(body.messages[1].content).evidence;
+      assert.equal(evidence[0].official,true);
+      assert.match(evidence[0].url,/spl\.com\.sa/);
+      assert.equal(evidence.find(x=>x.url.includes('aggregator.example')).official,false);
+      return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({answer:'الهلال وأبها، الساعة 7 مساء وفق التحديث الرسمي (بيانات اختبار).',sourceIds:[1,2],officialVerified:true})}}]}));
+    }
+    if(url.includes('/scrape'))return new Response(JSON.stringify({data:{markdown:'المباراة 7 مساء'}}));
+    if(body.query.includes('site:spl.com.sa'))return new Response(JSON.stringify({data:{web:[{title:'Revised kickoff times',url:'https://images.spl.com.sa/fixture.pdf#page=1',description:'الهلال وأبها 7 مساء'}]}}));
+    return new Response(JSON.stringify({data:{web:[{title:'Unofficial fixture',url:'https://aggregator.example/fixture',description:'الهلال وأبها 11 صباحا'}]}}));
+  });
+  assert.match(r.reply,/7 مساء/);
+  assert.equal(r.search.results.length,1,'one authoritative source only');
+  assert.match(r.search.results[0].url,/spl\.com\.sa/);
+  assert.ok(calls.some(c=>c.body.query?.includes('site:alhilal.com')));
+});
