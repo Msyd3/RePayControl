@@ -1,3 +1,4 @@
+import { interpretMedia, speakMedia } from './agent-media.mjs';
 import http from 'node:http';
 import {createDataRoom} from './dataroom.mjs';
 import { readFileSync, mkdirSync } from 'node:fs';
@@ -68,7 +69,7 @@ export function createApp({env=process.env,store,fetcher=fetch,journal=null}={})
   function signed(value){return createHmac('sha256',env.SESSION_SECRET||'disabled').update(value).digest('base64url');}
   function authenticated(req){if(!env.SESSION_SECRET||env.SESSION_SECRET.length<32)return false;const bearer=(req.headers.authorization||'').startsWith('Bearer ')?req.headers.authorization.slice(7):'';const token=bearer||decodeURIComponent((req.headers.cookie||'').match(/(?:^|; )rc_session=([^;]*)/)?.[1]||'');const parts=token.split('.');return parts.length===3&&Number(parts[0])>Date.now()&&equal(parts[2],signed(parts[0]+'.'+parts[1]));}
   const json=(res,status,value,headers={})=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...headers});res.end(JSON.stringify(value));};
-  async function body(req){let text='';for await(const chunk of req){text+=chunk;if(Buffer.byteLength(text)>65536){throw Object.assign(new Error('Too large'),{status:413});}}try{return JSON.parse(text);}catch{throw Object.assign(new Error('Invalid JSON'),{status:400});}}
+  async function body(req,max=65536){let size=0;const chunks=[];for await(const chunk of req){size+=chunk.length;if(size>max)throw Object.assign(new Error('Too large'),{status:413});chunks.push(chunk);}try{return JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw Object.assign(new Error('Invalid JSON'),{status:400});}}
   async function persist(kind, rows) {
     if (!journal) return;
     try { await journal.append(kind,rows); }
@@ -89,6 +90,7 @@ export function createApp({env=process.env,store,fetcher=fetch,journal=null}={})
     return store.insertProfiles(rows);
   }
   const adminFrontendOrigins = new Set((env.ADMIN_FRONTEND_ORIGIN || '').split(',').map(origin => origin.trim()).filter(Boolean));
+  let activeMedia=0;
   const handler=async(req,res)=>{
     res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('X-Frame-Options','DENY');res.setHeader('Referrer-Policy','no-referrer');
     res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; frame-src blob:; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
@@ -103,6 +105,18 @@ export function createApp({env=process.env,store,fetcher=fetch,journal=null}={})
       // Channel adapters (WhatsApp today, other RePay channels later) use this
       // narrow server-to-server boundary. Meta never receives prompts, source
       // lists, model settings, or provider secrets.
+      if(url.pathname==='/api/agent-channel/media/interpret'||url.pathname==='/api/agent-channel/media/speak'){
+        const token=(req.headers.authorization||'').startsWith('Bearer ')?req.headers.authorization.slice(7):'';
+        if(req.method!=='POST'||!env.AGENT_CHANNEL_TOKEN||!equal(token,env.AGENT_CHANNEL_TOKEN))return json(res,403,{error:'Forbidden'});
+        if(activeMedia>=4||!limit('agent-media:'+remote,15,60000))return json(res,429,{error:'Media capacity exceeded'},{'Retry-After':'30'});
+        activeMedia++;
+        try{
+          const interpret=url.pathname.endsWith('/interpret');
+          const input=await body(req,interpret?12*1024*1024:8192);
+          const result=interpret?await interpretMedia(input,env,fetcher):await speakMedia(input,env,fetcher);
+          return json(res,200,result);
+        }finally{activeMedia--;}
+      }
       if(url.pathname==='/api/agent-channel/messages'){
         const token=(req.headers.authorization||'').startsWith('Bearer ')?req.headers.authorization.slice(7):'';
         if(req.method!=='POST'||!env.AGENT_CHANNEL_TOKEN||!equal(token,env.AGENT_CHANNEL_TOKEN))return json(res,403,{error:'Forbidden'});
@@ -111,7 +125,9 @@ export function createApp({env=process.env,store,fetcher=fetch,journal=null}={})
         const messages=Array.isArray(input?.messages)?input.messages:[];
         const plan=await agentLabReply({messages},env,fetcher,{preferences:input?.preferences,preferredLanguage:input?.preferredLanguage});
         const results=plan.search?.state==='complete'&&Array.isArray(plan.search.results)?plan.search.results.slice(0,3).map(({title,url,domain})=>({title,url,domain})):[];
-        return json(res,200,{reply:plan.reply,results});
+        const service=['book','order'].includes(plan.intent)?{kind:plan.intent==='order'?'order':'booking',status:results.length?'options_ready':plan.status==='clarifying'?'clarifying':'unavailable',executionAllowed:false}:undefined;
+        const reply=service&&results.length?plan.reply+'\n\n'+(input?.preferredLanguage==='en'||!/[ء-ي]/u.test(plan.reply)?'Select a source to continue with the provider. No booking, order or payment has been completed.':'اختر الخيار المناسب وتابع من رابط الجهة. لم يتم تنفيذ حجز أو طلب أو دفع.'):plan.reply;
+        return json(res,200,{reply,results,...(service?{service}:{})});
       }
       if(url.pathname.startsWith('/api/dataroom/'))return await dataRoom(req,res,url,json,sameOrigin);
       if(url.pathname==='/health')return json(res,200,{status:'ok'});

@@ -9,7 +9,7 @@ const MAX_CHARS = 2400;
 // Sector skills share one research adapter. A restaurant/travel/shopping
 // request must never silently stop just because the model selected its more
 // specific skill instead of the generic "search" label.
-const SEARCHABLE_SKILLS = new Set(['search', 'restaurants', 'travel', 'events', 'shopping']);
+const SEARCHABLE_SKILLS = new Set(['search', 'restaurants', 'travel', 'events', 'shopping', 'bookings', 'orders']);
 const cities = [
   ['الرياض','Riyadh','الرياض|رياض|riyadh'],
   ['مكة','Mecca','مك[هة](?: المكرم[هة])?|mecca|makkah'],
@@ -74,7 +74,8 @@ ${globalAgentPolicy}
 - هذه بيئة تجربة: لا يوجد دفع أو شراء أو حجز أو إرسال رسالة منفذ فعليًا. البحث يصبح حيًا فقط بعد أن تعيد status = ready_to_search.
 - لا تطلب رقم بطاقة أو CVV أو رمز تحقق أو كلمة مرور أو بيانات دخول.
 - لا تدّع تنفيذ عملية أو العثور على سعر أو توفر حقيقي قبل أن تصل لك نتائج أداة البحث.
-- إذا كان الطلب يحتاج بحثًا وكانت معلوماته كافية، اختر المهارة القطاعية المناسبة (restaurants أو travel أو events أو shopping) أو search للبحث العام، واجعل status = ready_to_search واملأ searchQuery بعبارة البحث فقط. إن كانت ناقصة اسأل عنها أولاً.
+- إذا كان الطلب يحتاج بحثًا وكانت معلوماته كافية، اختر المهارة القطاعية المناسبة (restaurants أو travel أو events أو shopping أو bookings أو orders) أو search للبحث العام، واجعل status = ready_to_search واملأ searchQuery بعبارة البحث فقط. إن كانت ناقصة اسأل عنها أولاً.
+- للحجز والطلب (أي قطاع: مطاعم، طيران، فنادق، مواعيد، تذاكر، نقل، طعام، منتجات)، اختر bookings أو orders، intent = book أو order. اجمع التفاصيل الضرورية ثم ابحث عن الخيارات والسعر والشروط. لا تعد بالتنفيذ؛ لا يوجد ربط تنفيذ تلقائي للتاجر. عند اختيار المستخدم خيارًا أعطه رابط الجهة الموثوق لإكماله بنفسه. لا تستنتج موافقة أو تذكر أن الحجز أو الطلب تم.
 - للكتابة والترجمة والتلخيص وتحليل الميزانية من أرقام أو نص مرسل، أجب مباشرة ولا تدّع الوصول إلى ملفات أو حسابات غير مرفقة.
 - في التحية أو السوالف أو الأسئلة العامة، تحدث بشكل طبيعي وودود ومختصر. لا تحوّل كل رسالة إلى خطة أو بحث، ولا تسأل عن مدينة أو ميزانية إلا إذا كان الطلب يحتاجها فعلًا.
 - أنت مساعد شخصي من ري باي. تعريفك عند السؤال: أنا مساعدك الشخصي من ري باي 👋 أقدر أساعدك في البحث والتصفح واذكرك واكمل الدفع نيابه عنك بموافقتك وش تحتاج؟ ساير لغة المستخدم ولا تكرر التعريف.
@@ -85,7 +86,7 @@ ${globalAgentPolicy}
 - لا تسأل أكثر من سؤالين في الرد الواحد.
 
 أعد JSON فقط بهذا الشكل:
-{"reply":"رد قصير واضح","skill":"search|restaurants|travel|events|shopping|writing|summaries|budget|payments|none","intent":"search|compare|book|pay|transfer|question|other","status":"clarifying|ready_to_search|ready_for_confirmation|not_supported","presentation":"chat|visual_cards","searchQuery":"عبارة البحث أو فارغ","missing":["معلومة ناقصة"],"plan":["خطوة 1","خطوة 2"]}`;
+{"reply":"رد قصير واضح","skill":"search|restaurants|travel|events|shopping|bookings|orders|writing|summaries|budget|payments|none","intent":"search|compare|book|order|pay|transfer|question|other","status":"clarifying|ready_to_search|ready_for_confirmation|not_supported","presentation":"chat|visual_cards","searchQuery":"عبارة البحث أو فارغ","missing":["معلومة ناقصة"],"plan":["خطوة 1","خطوة 2"]}`;
 
 function cleanMessages(value) {
   if (!Array.isArray(value) || value.length < 1) throw Object.assign(new Error('اكتب رسالة للتجربة'), { status: 400 });
@@ -98,8 +99,8 @@ function normalizePlan(value) {
   const safe = typeof value === 'object' && value ? value : {};
   const result = fallback();
   result.reply = typeof safe.reply === 'string' && safe.reply.trim() ? safe.reply.trim().slice(0, 1400) : result.reply;
-  result.skill = ['search', 'restaurants', 'travel', 'events', 'shopping', 'writing', 'summaries', 'budget', 'payments', 'none'].includes(safe.skill) ? safe.skill : 'none';
-  result.intent = ['search', 'compare', 'book', 'pay', 'transfer', 'question', 'other'].includes(safe.intent) ? safe.intent : 'other';
+  result.skill = ['search', 'restaurants', 'travel', 'events', 'shopping', 'bookings', 'orders', 'writing', 'summaries', 'budget', 'payments', 'none'].includes(safe.skill) ? safe.skill : 'none';
+  result.intent = ['search', 'compare', 'book', 'order', 'pay', 'transfer', 'question', 'other'].includes(safe.intent) ? safe.intent : 'other';
   result.status = ['clarifying', 'ready_to_search', 'ready_for_confirmation', 'not_supported'].includes(safe.status) ? safe.status : 'clarifying';
   result.presentation = ['chat', 'visual_cards'].includes(safe.presentation) ? safe.presentation : 'chat';
   result.searchQuery = typeof safe.searchQuery === 'string' ? safe.searchQuery.trim().slice(0, 500) : '';
@@ -158,6 +159,18 @@ export async function agentLabReply(input, env = process.env, fetcher = fetch, c
   if (typeof content !== 'string') throw Object.assign(new Error('استجابة الوكيل غير صالحة'), { status: 502 });
   let plan;
   try { plan = normalizePlan(JSON.parse(content)); } catch { return fallback(); }
+  const service = ['book','order'].includes(plan.intent) || ['bookings','orders'].includes(plan.skill) || /^(?:(?:ابي|أبي|ابغى|أبغى|اريد|أريد|ممكن|لو سمحت)\s+)?(?:احجز|أحجز|احجزي|اطلب لي|أطلب لي|اشتري لي|اشتر لي|book me|reserve|order me|buy me)(?:\s|$)/iu.test(current);
+  if(service){
+    const order=plan.intent==='order'||plan.skill==='orders'||/(?:اطلب|أطلب|اشتري|اشتر|order|buy)/iu.test(current);
+    plan.intent=order?'order':'book';
+    if(!SEARCHABLE_SKILLS.has(plan.skill))plan.skill=order?'orders':'bookings';
+    if(plan.status==='ready_for_confirmation') {
+      plan.status='not_supported';
+      plan.reply=english?'I can prepare options and the provider link, but I cannot confirm the booking or order on your behalf yet.':'أقدر أجهز الخيارات ورابط الجهة، لكن تأكيد الحجز أو الطلب بالنيابة عنك غير متاح حاليًا.';
+    }
+    if(/(?:تم (?:تأكيد|تنفيذ|إتمام|اتمام|الحجز|الطلب|الشراء)|(?:حجزت|طلبت|اشتريت) لك|(?:booking|order) (?:is |was )?(?:confirmed|completed)|I (?:booked|ordered|purchased))/iu.test(plan.reply))
+      plan.reply=english?'No booking or order has been confirmed. I can look up options for you.':'ما تم تأكيد حجز أو طلب. أقدر أبحث لك عن الخيارات.';
+  }
   // Current news is always researched; do not present the model's guess as news.
   if(news){plan.skill='search';plan.intent='search';plan.status='ready_to_search';plan.searchQuery=plan.searchQuery||current;}
   if (SEARCHABLE_SKILLS.has(plan.skill) && plan.status === 'ready_to_search') {
