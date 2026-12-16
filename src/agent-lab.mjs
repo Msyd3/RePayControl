@@ -137,7 +137,7 @@ export async function agentLabReply(input, env = process.env, fetcher = fetch, c
     let search;
     try{search=sports?.query?await sportsSearch(sports.query,env,fetcher):await webSearch({query:current,country:'SA',global:true,news},env,fetcher);}catch{search={state:'unavailable',results:[]};}
     if(search.state!=='complete'||!search.results.length)return simpleReply(english?'I couldn’t verify that from live sources right now.':'ما قدرت أتحقق من المعلومة من المصادر الحية الآن، جرّب مرة ثانية.');
-    const grounded=await groundedResearch({question:sports?.query||current,results:search.results,language,sports:!!sports,news,deadline,officialDomains:search.officialDomains||[]},env,fetcher);
+    const grounded=await groundedResearch({question:sports?.query||current,results:search.results,language,sports:!!sports,news,deadline,officialDomains:search.officialDomains||[],clubDomains:search.clubDomains||[]},env,fetcher);
     return {...simpleReply(grounded.reply,'ready_to_search'),skill:'search',intent:'search',followUp:grounded.followUp,search:{...search,results:grounded.results}};
   }
   const publicLink = current.match(/https:\/\/[^\s<>"'،]+/i)?.[0]?.replace(/[.,؛)]+$/,'');

@@ -203,7 +203,32 @@ test('an official fixture card with an unspecified timezone cannot produce a con
     if(url.includes('/scrape'))return new Response(JSON.stringify({data:{markdown:'الهلال وأبها 11:00'}}));
     return new Response(JSON.stringify({data:{web:[{title:'جدول المباريات',url:'https://www.spl.com.sa/ar/fixtures-results',description:'الهلال وأبها 11:00'}]}}));
   });
-  assert.doesNotMatch(r.reply,/11:00/);
-  assert.match(r.reply,/غير مؤكد/);
+  assert.match(r.reply,/11:00/);
+  assert.match(r.reply,/المنطقة الزمنية غير مؤكدة/);
+  assert.doesNotMatch(r.reply,/بتوقيت الرياض/);
+  assert.equal(r.followUp,'');
   assert.equal(r.search.results.length,1);
+});
+
+test('club official fixture is first, league second and Forza only when needed',async()=>{
+  const env={AGENT_MODEL_API_KEY:'test',AGENT_MODEL_BASE_URL:'https://model.example/v1',AGENT_MODEL_NAME:'test',WEB_SEARCH_PROVIDER:'firecrawl',WEB_SEARCH_API_KEY:'test'};
+  const result=await agentLabReply({messages:[{role:'user',content:'متى مباراة الهلال القادمة؟'}]},env,async(url,opt)=>{
+    const body=JSON.parse(opt.body);
+    if(url.includes('model.example')){
+      const evidence=JSON.parse(body.messages[1].content).evidence;
+      assert.equal(evidence[0].priority,3);
+      assert.match(evidence[0].url,/alhilal\.com/);
+      assert.equal(evidence.find(x=>x.url.includes('spl.com.sa')).priority,2);
+      assert.equal(evidence.find(x=>x.url.includes('forzafootball.com')).priority,1);
+      return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({answer:'الهلال وأبها، 17 ديسمبر الساعة 7 مساء بتوقيت الرياض في المملكة أرينا.',sourceIds:[1],officialVerified:true,kickoffEvidence:'17 ديسمبر الساعة 7 مساء بتوقيت الرياض'})}}]}));
+    }
+    if(url.includes('/scrape'))return new Response(JSON.stringify({data:{markdown:'الهلال وأبها 17 ديسمبر الساعة 7 مساء بتوقيت الرياض في المملكة أرينا'}}));
+    if(body.query.includes('site:alhilal.com'))return new Response(JSON.stringify({data:{web:[{title:'مباريات النادي',url:'https://alhilal.com/ar/matches/mens-team/fixtures',description:'الهلال وأبها 17 ديسمبر الساعة 7 مساء بتوقيت الرياض'}]}}));
+    if(body.query.includes('site:spl.com.sa'))return new Response(JSON.stringify({data:{web:[{title:'جدول الدوري',url:'https://spl.com.sa/fixtures',description:'الهلال وأبها 17 ديسمبر الساعة 7 مساء بتوقيت الرياض'}]}}));
+    if(body.query.includes('site:forzafootball.com'))return new Response(JSON.stringify({data:{web:[{title:'Fixture',url:'https://forzafootball.com/match/example',description:'Al Hilal vs Abha'}]}}));
+    return new Response(JSON.stringify({data:{web:[]}}));
+  });
+  assert.equal(result.search.results.length,1);
+  assert.match(result.search.results[0].url,/alhilal\.com/);
+  assert.match(result.reply,/7 مساء/);
 });
