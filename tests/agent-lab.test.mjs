@@ -18,7 +18,7 @@ test('agent lab applies one general agent policy and returns a bounded skill pla
 });
 
 test('agent lab requires generic server-only model configuration', async () => {
-  await assert.rejects(() => agentLabReply({ messages:[{ role:'user', content:'مرحبا' }] }, {}), /AGENT_MODEL_API_KEY/);
+  await assert.rejects(() => agentLabReply({ messages:[{ role:'user', content:'ساعدني أكتب رسالة' }] }, {}), /AGENT_MODEL_API_KEY/);
 });
 
 test('search skill stays provider-neutral while Firecrawl is an adapter', async () => {
@@ -59,4 +59,38 @@ test('agent lab accepts a bounded non-financial assistant skill', async () => {
   }, async () => new Response(JSON.stringify({ choices:[{ message:{ content:JSON.stringify({ reply:'أكيد، أرسل الجملة.', skill:'writing', intent:'question', status:'clarifying', presentation:'chat', missing:['الجملة'], plan:[] }) } }] }), { status:200 }));
   assert.equal(result.skill, 'writing');
   assert.deepEqual(result.missing, ['الجملة']);
+});
+
+test('greetings and identity use exact introduction without AI round trips', async () => {
+  for (const content of ['هلا','من أنت؟','وش تقدر تسوي']) {
+    const result=await agentLabReply({messages:[{role:'user',content}]},{},()=>{throw Error('unnecessary model call')});
+    assert.equal(result.reply, 'أنا مساعدك الشخصي من ري باي 👋 أقدر أساعدك في البحث والتصفح واذكرك واكمل الدفع نيابه عنك بموافقتك وش تحتاج؟');
+  }
+});
+test('local search requires a user supplied city and ignores assistant guesses', async () => {
+  const result=await agentLabReply({messages:[{role:'assistant',content:'أنت في مكة'},{role:'user',content:'أبي مطعم قريب مني'}]},{},()=>{throw Error('unnecessary search')});
+  assert.match(result.reply,/أي مدينة/);
+});
+test('local search overrides model guessed city and rejects incorrect search results', async () => {
+  const calls=[];
+  const result=await agentLabReply({messages:[{role:'user',content:'أبي مطاعم في مكة'},{role:'assistant',content:'أي نوع؟'},{role:'user',content:'دور لي مطعم بالرياض'}]}, {
+    AGENT_MODEL_API_KEY:'test',AGENT_MODEL_BASE_URL:'https://model.example/v1',AGENT_MODEL_NAME:'test',WEB_SEARCH_PROVIDER:'firecrawl',WEB_SEARCH_API_KEY:'test'
+  },async(url,options)=>{
+    calls.push(JSON.parse(options.body));
+    if(url.includes('model.example'))return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({reply:'مطاعم مكة',skill:'restaurants',intent:'search',status:'ready_to_search',searchQuery:'مطاعم مكة'})}}]}));
+    return new Response(JSON.stringify({data:{web:[{title:'مطعم مكة',url:'https://makkah.example',description:'مكة'},{title:'مطعم الرياض',url:'https://riyadh.example',description:'مطعم في الرياض'},{title:'مكان مجهول',url:'https://unknown.example'}]}}));
+  });
+  assert.match(calls[1].query,/الرياض/);
+  assert.doesNotMatch(calls[1].query,/مكة/);
+  assert.equal(calls[1].scrapeOptions,undefined);
+  assert.equal(result.search.results.length,2);
+  assert.equal(result.search.results[0].title,'مطعم الرياض');
+  assert.match(result.search.results[1].url,/google.com\/maps/);
+  assert.match(result.reply,/الرياض/);
+});
+test('Maps is a search link only, and no unverified local listings are invented', async () => {
+  const result=await agentLabReply({messages:[{role:'user',content:'أبي مطعم في الرياض'}]}, {AGENT_MODEL_API_KEY:'test',AGENT_MODEL_BASE_URL:'https://model.example/v1',AGENT_MODEL_NAME:'test'},async()=>new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({reply:'نتائج',skill:'restaurants',intent:'search',status:'ready_to_search',searchQuery:'مطاعم الرياض'})}}]})));
+  assert.match(result.reply,/ما تأكدت/);
+  assert.equal(result.search.results.length,1);
+  assert.match(result.search.results[0].url,/google.com\/maps/);
 });
