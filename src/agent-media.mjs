@@ -1,4 +1,4 @@
-import { webSearch } from './web-search.mjs';
+import { webSearch, attachSourceImages } from './web-search.mjs';
 import { groundedResearch } from './research-answer.mjs';
 import { redactMessage, replyLanguage } from './agent-answers.mjs';
 
@@ -86,7 +86,7 @@ export async function interpretMedia(input,env=process.env,fetcher=fetch){
   let found;try{found=await webSearch({query,country:'SA'},env,fetcher);}catch{found={state:'unavailable',results:[]};}
   if(found.state!=='complete'||!found.results.length)return {kind:'image',description,reply:answer+'\n'+(english?'I could not verify similar listings right now.':'ما قدرت أتحقق من خيارات مشابهة حاليًا.'),results:[]};
   const grounded=await groundedResearch({question:(english?'Find similar products, verify prices if shown, no exact-match promise: ':'ابحث عن منتجات مشابهة، لا تؤكد أنها مطابقة للصورة إلا بدليل، اذكر السعر فقط إن ظهر بالمصدر: ')+query,results:found.results,language,deadline},env,fetcher);
-  return {kind:'image',description,reply:(answer+'\n\n'+grounded.reply).slice(0,1800),results:grounded.results.map(({title,url,domain})=>({title,url,domain}))};
+  return {kind:'image',description,reply:(answer+'\n\n'+grounded.reply).slice(0,1800),results:await attachSourceImages(grounded.results,env,fetcher,deadline)};
 }
 export async function speakMedia(input,env=process.env,fetcher=fetch){
   const c=config(env),text=safeContent(input?.text,1000);

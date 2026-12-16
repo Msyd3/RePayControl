@@ -1,3 +1,4 @@
+import { attachSourceImages } from './web-search.mjs';
 import { interpretMedia, speakMedia } from './agent-media.mjs';
 import http from 'node:http';
 import {createDataRoom} from './dataroom.mjs';
@@ -123,8 +124,9 @@ export function createApp({env=process.env,store,fetcher=fetch,journal=null}={})
         if(!limit('agent-channel:'+remote,40,60000))return json(res,429,{error:'Too many requests'},{'Retry-After':'60'});
         const input=await body(req);
         const messages=Array.isArray(input?.messages)?input.messages:[];
+        const photoDeadline=Date.now()+79000;
         const plan=await agentLabReply({messages},env,fetcher,{preferences:input?.preferences,preferredLanguage:input?.preferredLanguage});
-        const results=plan.search?.state==='complete'&&Array.isArray(plan.search.results)?plan.search.results.slice(0,3).map(({title,url,domain})=>({title,url,domain})):[];
+        const results=plan.search?.state==='complete'&&Array.isArray(plan.search.results)?await attachSourceImages(plan.search.results,env,fetcher,photoDeadline):[];
         const service=['book','order'].includes(plan.intent)?{kind:plan.intent==='order'?'order':'booking',status:results.length?'options_ready':plan.status==='clarifying'?'clarifying':'unavailable',executionAllowed:false}:undefined;
         const reply=service&&results.length?plan.reply+'\n\n'+(input?.preferredLanguage==='en'||!/[ء-ي]/u.test(plan.reply)?'Select a source to continue with the provider. No booking, order or payment has been completed.':'اختر الخيار المناسب وتابع من رابط الجهة. لم يتم تنفيذ حجز أو طلب أو دفع.'):plan.reply;
         return json(res,200,{reply,results,...(service?{service}:{})});

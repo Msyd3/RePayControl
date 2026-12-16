@@ -73,7 +73,7 @@ export function evidenceFallback(results, english, sports=false) {
 // search snippets and fetched public pages. Link selection is done by code.
 export async function groundedResearch({question,results,language,sports=false,news=false,deadline,officialDomains=[]},env,fetcher) {
   const english=language==='en';
-  const sources=results.slice(0,4);
+  let sources=results.slice(0,4);
   const fallback=()=>({reply:evidenceFallback(sources,english,sports),results:sources.slice(0,3)});
   if(!sources.length)return fallback();
   const now=Date.now();
@@ -83,6 +83,7 @@ export async function groundedResearch({question,results,language,sports=false,n
   const pages=allowReading?await Promise.all(sources.slice(0,sports?3:2).map(async s=>{
     try{const url=new URL(s.url);if(isOfficial(s,officialDomains))url.hash='';return await readPublicPage(url.href,env,fetcher);}catch{return null;}
   })):[];
+  sources=sources.map((s,i)=>pages[i]?{...s,image:s.image||pages[i].image||'',imageChecked:true}:s);
   const evidence=sources.map((s,i)=>({id:i+1,title:s.title,url:s.url,official:isOfficial(s,officialDomains),snippet:s.description,publicPage:pages[i]?.text?.slice(0,6500)||''}));
   const remaining=Math.min(41000,deadline-Date.now());
   if(remaining<2000)return fallback();
