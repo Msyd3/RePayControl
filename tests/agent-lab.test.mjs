@@ -160,7 +160,7 @@ test('sports question returns verified answer and selected source, not just link
     const body=JSON.parse(opt.body); calls.push({url,body});
     if(url.includes('model.example')){
       assert.match(body.messages[1].content,/20 ديسمبر/);
-      return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({answer:'الهلال والنصر: 20 ديسمبر الساعة 8 مساء بتوقيت الرياض (مثال اختبار).',sourceIds:[1,99]})}}]}));
+      return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({answer:'الهلال والنصر: 20 ديسمبر الساعة 8 مساء بتوقيت الرياض (مثال اختبار).',sourceIds:[1,99],kickoffEvidence:'20 ديسمبر الساعة 8 مساء بتوقيت الرياض'})}}]}));
     }
     if(url.includes('/scrape'))return new Response(JSON.stringify({data:{markdown:'20 ديسمبر الساعة 8 مساء بتوقيت الرياض',metadata:{title:'الموعد'}}}));
     return new Response(JSON.stringify({data:{web:[{title:'جدول تجريبي',url:'https://sports.example/fixture',description:'الهلال والنصر: 20 ديسمبر الساعة 8 مساء بتوقيت الرياض'}]}}));
@@ -184,7 +184,7 @@ test('official club or league fixture takes priority over conflicting aggregator
       assert.equal(evidence[0].official,true);
       assert.match(evidence[0].url,/spl\.com\.sa/);
       assert.equal(evidence.find(x=>x.url.includes('aggregator.example')).official,false);
-      return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({answer:'الهلال وأبها، الساعة 7 مساء وفق التحديث الرسمي (بيانات اختبار).',sourceIds:[1,2],officialVerified:true})}}]}));
+      return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({answer:'الهلال وأبها، الساعة 7 مساء وفق التحديث الرسمي (بيانات اختبار).',sourceIds:[1,2],officialVerified:true,kickoffEvidence:'الهلال وأبها 7 مساء'})}}]}));
     }
     if(url.includes('/scrape'))return new Response(JSON.stringify({data:{markdown:'المباراة 7 مساء'}}));
     if(body.query.includes('site:spl.com.sa'))return new Response(JSON.stringify({data:{web:[{title:'Revised kickoff times',url:'https://images.spl.com.sa/fixture.pdf#page=1',description:'الهلال وأبها 7 مساء'}]}}));
@@ -194,4 +194,16 @@ test('official club or league fixture takes priority over conflicting aggregator
   assert.equal(r.search.results.length,1,'one authoritative source only');
   assert.match(r.search.results[0].url,/spl\.com\.sa/);
   assert.ok(calls.some(c=>c.body.query?.includes('site:alhilal.com')));
+});
+
+test('an official fixture card with an unspecified timezone cannot produce a confirmed kickoff',async()=>{
+  const env={AGENT_MODEL_API_KEY:'test',AGENT_MODEL_BASE_URL:'https://model.example/v1',AGENT_MODEL_NAME:'test',WEB_SEARCH_PROVIDER:'firecrawl',WEB_SEARCH_API_KEY:'test'};
+  const r=await agentLabReply({messages:[{role:'user',content:'متى مباراة الهلال القادمة؟'}]},env,async(url,opt)=>{
+    if(url.includes('model.example'))return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({answer:'الهلال أمام أبها الساعة 11:00',answerWithoutTime:'الهلال يواجه أبها في الدوري يوم 17 ديسمبر.',sourceIds:[1],officialVerified:true,kickoffEvidence:'الهلال وأبها 11:00'})}}]}));
+    if(url.includes('/scrape'))return new Response(JSON.stringify({data:{markdown:'الهلال وأبها 11:00'}}));
+    return new Response(JSON.stringify({data:{web:[{title:'جدول المباريات',url:'https://www.spl.com.sa/ar/fixtures-results',description:'الهلال وأبها 11:00'}]}}));
+  });
+  assert.doesNotMatch(r.reply,/11:00/);
+  assert.match(r.reply,/غير مؤكد/);
+  assert.equal(r.search.results.length,1);
 });
