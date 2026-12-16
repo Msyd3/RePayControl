@@ -34,3 +34,16 @@ test('speech uses Arabic language and returns MP3',async()=>{
  });
  assert.equal(out.data,data.toString('base64'));
 });
+
+test('product photo search gives one compact answer, source cards and a useful follow-up',async()=>{
+  const out=await interpretMedia({kind:'image',mime:'image/png',data:png,caption:'ابي نفسه'}, {...env,WEB_SEARCH_PROVIDER:'firecrawl',WEB_SEARCH_API_KEY:'test'},async(url,opt)=>{
+    if(url.endsWith('/responses'))return json({output_text:JSON.stringify({sensitive:false,description:'إبريق ذهبي بمقبض أسود',answer:'هذا وصف الصورة المطول ولا ينبغي أن يظهر مرة ثانية',search:true,query:'شراء إبريق ذهبي بمقبض أسود'})});
+    if(url.endsWith('/search'))return json({data:{web:[{title:'إبريق ذهبي',description:'سعة 2 لتر، 46.50 ريال',url:'https://shop.example/kettle',image:'https://cdn.example.com/kettle.jpg'}]}});
+    if(url.endsWith('/scrape'))return json({data:{markdown:'إبريق ذهبي، 2 لتر، 46.50 ريال'}});
+    return json({choices:[{message:{content:JSON.stringify({answer:'لقيت لك خيار قريب، لترين بـ46.50 ريال.',sourceIds:[1],labels:[{id:1,title:'إبريق ذهبي، 2 لتر'}]})}}]});
+  });
+  assert.equal(out.reply,'لقيت لك خيار قريب، لترين بـ46.50 ريال.');
+  assert.equal(out.followUp,'أي خيار تبي أجهز لك طلبه؟');
+  assert.equal(out.results[0].image,'https://cdn.example.com/kettle.jpg');
+  assert.equal(out.results[0].title,'إبريق ذهبي، 2 لتر');
+});

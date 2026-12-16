@@ -138,7 +138,7 @@ export async function agentLabReply(input, env = process.env, fetcher = fetch, c
     try{search=sports?.query?await sportsSearch(sports.query,env,fetcher):await webSearch({query:current,country:'SA',global:true,news},env,fetcher);}catch{search={state:'unavailable',results:[]};}
     if(search.state!=='complete'||!search.results.length)return simpleReply(english?'I couldn’t verify that from live sources right now.':'ما قدرت أتحقق من المعلومة من المصادر الحية الآن، جرّب مرة ثانية.');
     const grounded=await groundedResearch({question:sports?.query||current,results:search.results,language,sports:!!sports,news,deadline,officialDomains:search.officialDomains||[]},env,fetcher);
-    return {...simpleReply(grounded.reply,'ready_to_search'),skill:'search',intent:'search',search:{...search,results:grounded.results}};
+    return {...simpleReply(grounded.reply,'ready_to_search'),skill:'search',intent:'search',followUp:grounded.followUp,search:{...search,results:grounded.results}};
   }
   const publicLink = current.match(/https:\/\/[^\s<>"'،]+/i)?.[0]?.replace(/[.,؛)]+$/,'');
   if(publicLink && /(?:لخص|لخّص|اقرا|اقرأ|افتح|تصفح|اشرح|وش في|read|browse|summari[sz]e|explain|inspect|open)/iu.test(current)){
@@ -199,14 +199,18 @@ export async function agentLabReply(input, env = process.env, fetcher = fetch, c
       const {city} = location;
       // A city mention in a search result's title, URL or snippet is mandatory.
       // Filter ambiguous listings as well as results for any other city.
-      const results = search.results.filter(r=>{
+      let results = search.results.filter(r=>{
         const matched = cityMatches([r.title,r.description,r.url].join(' '));
         return matched.includes(city) && matched.every(c=>c===city);
       }).slice(0,2);
       plan.reply = english
         ? (results.length ? 'Here are matches in '+city.en+'. You can also check Google Maps.' : 'I couldn’t verify specific places in '+city.en+' yet. Here is a Google Maps search for your location.')
         : (results.length ? 'هذي خيارات لطلبك في '+city.ar+'، وتقدر تشوف المزيد على خرائط Google.' : 'ما تأكدت من أماكن محددة في '+city.ar+' للحين، هذا رابط البحث في خرائط Google.');
-      if(results.length)plan.reply+='\n'+results.map(r=>'- '+r.title+(r.description?' — '+r.description:'')).join('\n');
+      if(results.length){
+        // Use the location-verified candidates only; avoid dumping descriptions.
+        const grounded=await groundedResearch({question:current,results,language,deadline,commerce:['travel','restaurants','bookings','orders'].includes(plan.skill)},env,fetcher);
+        if(grounded.verified&&grounded.results.length&&grounded.reply){plan.reply=grounded.reply;plan.followUp=grounded.followUp;results=grounded.results;}else if(['restaurants','travel','bookings','orders'].includes(plan.skill))plan.followUp=english?'Which option should I help you prepare?':'أي خيار تبي أجهز لك تفاصيله؟';
+      }
       plan.search = {...search,state:'complete',results:[...results,mapsResult(query,city)]};
       plan.presentation='visual_cards';
       return plan;
@@ -215,7 +219,7 @@ export async function agentLabReply(input, env = process.env, fetcher = fetch, c
     if (search.state === 'complete') {
       plan.presentation = 'visual_cards';
       if (!search.results.length) plan.reply = english?'I couldn’t verify matching results right now.':'ما لقيت نتائج موثقة مطابقة الآن.';
-      else { const grounded=await groundedResearch({question:current,results:search.results,language,news,deadline},env,fetcher); plan.reply=grounded.reply;plan.search={...search,results:grounded.results}; }
+      else { const grounded=await groundedResearch({question:current,results:search.results,language,news,deadline,commerce:['shopping','orders','bookings','travel','restaurants'].includes(plan.skill)||service},env,fetcher); plan.reply=grounded.reply;plan.followUp=grounded.followUp;plan.search={...search,results:grounded.results}; }
     } else if (search.state === 'not_configured') {
       plan.reply = english?'Live search is unavailable right now.':'البحث المباشر غير متاح الآن، جرّب مرة ثانية.';
     } else { plan.reply=english?'I couldn’t complete the search right now.':'ما قدرت أكمل البحث الآن، جرّب مرة ثانية.'; }

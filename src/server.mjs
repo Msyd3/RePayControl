@@ -127,9 +127,8 @@ export function createApp({env=process.env,store,fetcher=fetch,journal=null}={})
         const photoDeadline=Date.now()+79000;
         const plan=await agentLabReply({messages},env,fetcher,{preferences:input?.preferences,preferredLanguage:input?.preferredLanguage});
         const results=plan.search?.state==='complete'&&Array.isArray(plan.search.results)?await attachSourceImages(plan.search.results,env,fetcher,photoDeadline):[];
-        const service=['book','order'].includes(plan.intent)?{kind:plan.intent==='order'?'order':'booking',status:results.length?'options_ready':plan.status==='clarifying'?'clarifying':'unavailable',executionAllowed:false}:undefined;
-        const reply=service&&results.length?plan.reply+'\n\n'+(input?.preferredLanguage==='en'||!/[ء-ي]/u.test(plan.reply)?'Select a source to continue with the provider. No booking, order or payment has been completed.':'اختر الخيار المناسب وتابع من رابط الجهة. لم يتم تنفيذ حجز أو طلب أو دفع.'):plan.reply;
-        return json(res,200,{reply,results,...(service?{service}:{})});
+        const service=(['book','order'].includes(plan.intent)||results.length&&['shopping','orders','bookings','travel','restaurants'].includes(plan.skill))?{kind:['order','search','compare'].includes(plan.intent)&&['shopping','orders'].includes(plan.skill)||plan.intent==='order'?'order':'booking',status:results.length?'options_ready':plan.status==='clarifying'?'clarifying':'unavailable',executionAllowed:false}:undefined;
+        return json(res,200,{reply:plan.reply,results,followUp:plan.followUp||'',...(service?{service}:{})});
       }
       if(url.pathname.startsWith('/api/dataroom/'))return await dataRoom(req,res,url,json,sameOrigin);
       if(url.pathname==='/health')return json(res,200,{status:'ok'});

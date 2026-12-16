@@ -34,7 +34,7 @@ test('search skill stays provider-neutral while Firecrawl is an adapter', async 
   assert.equal(result.search.provider, 'firecrawl');
   assert.equal(result.search.country, 'SA');
   assert.equal(result.search.results[0].title, 'مطعم تجريبي');
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 4);
 });
 
 test('sector research skills execute the same live search contract', async () => {
@@ -50,7 +50,7 @@ test('sector research skills execute the same live search contract', async () =>
   assert.equal(result.skill, 'travel');
   assert.equal(result.search.state, 'complete');
   assert.equal(result.search.results[0].title, 'فندق تجريبي');
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 4);
 });
 
 test('agent lab accepts a bounded non-financial assistant skill', async () => {
