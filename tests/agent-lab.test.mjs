@@ -131,6 +131,7 @@ test('mixed language preference is respected and general questions reach model',
 test('current news uses actual news retrieval rather than model guesses',async()=>{
   let body; const r=await agentLabReply({messages:[{role:'user',content:'آخر أخبار التقنية اليوم'}]}, {AGENT_MODEL_API_KEY:'test',AGENT_MODEL_BASE_URL:'https://model.example/v1',AGENT_MODEL_NAME:'test',WEB_SEARCH_PROVIDER:'firecrawl',WEB_SEARCH_API_KEY:'test'},async(url,opt)=>{
     if(url.includes('model.example'))return new Response(JSON.stringify({choices:[{message:{content:'{"reply":"خبر مخترع","skill":"none","intent":"question"}'}}]}));
+    if(url.includes('/scrape'))return new Response(JSON.stringify({data:{markdown:'خبر من مصدر',metadata:{title:'خبر من مصدر'}}}));
     body=JSON.parse(opt.body);return new Response(JSON.stringify({data:{news:[{title:'خبر من مصدر',url:'https://news.example/article',description:'خبر'}]}}));
   });
   assert.equal(body.sources[0].type,'news');
@@ -149,4 +150,27 @@ test('public article can be read and summarized but private page is rejected',as
   calls.length=0;
   await agentLabReply({messages:[{role:'user',content:'لخص https://127.0.0.1/admin'}]},env,fetcher);
   assert.equal(calls.length,0);
+});
+
+test('sports question returns verified answer and selected source, not just links',async()=>{
+  const env={AGENT_MODEL_API_KEY:'test',AGENT_MODEL_BASE_URL:'https://model.example/v1',AGENT_MODEL_NAME:'test',WEB_SEARCH_PROVIDER:'firecrawl',WEB_SEARCH_API_KEY:'test'};
+  const messages=[{role:'user',content:'متى مباراة الهلال والنصر؟'}];
+  const calls=[];
+  const r=await agentLabReply({messages},env,async(url,opt)=>{
+    const body=JSON.parse(opt.body); calls.push({url,body});
+    if(url.includes('model.example')){
+      assert.match(body.messages[1].content,/20 ديسمبر/);
+      return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({answer:'الهلال والنصر: 20 ديسمبر الساعة 8 مساء بتوقيت الرياض (مثال اختبار).',sourceIds:[1,99]})}}]}));
+    }
+    if(url.includes('/scrape'))return new Response(JSON.stringify({data:{markdown:'20 ديسمبر الساعة 8 مساء بتوقيت الرياض',metadata:{title:'الموعد'}}}));
+    return new Response(JSON.stringify({data:{web:[{title:'جدول تجريبي',url:'https://sports.example/fixture',description:'الهلال والنصر: 20 ديسمبر الساعة 8 مساء بتوقيت الرياض'}]}}));
+  });
+  assert.match(r.reply,/20 ديسمبر/);
+  assert.equal(r.search.results.length,1);
+  assert.equal(r.search.results[0].url,'https://sports.example/fixture');
+  assert.equal(calls.filter(c=>c.url.includes('model.example')).length,1);
+});
+test('ambiguous sports question asks for teams without making up a fixture',async()=>{
+  const r=await agentLabReply({messages:[{role:'user',content:'متى المباراة؟'}]}, {}, ()=>{throw Error('unexpected external request')});
+  assert.match(r.reply,/مباراة|فريق/);
 });
