@@ -13,7 +13,6 @@ import { googleAnalytics } from './google-analytics.mjs';
 import { pocSnapshot, validAvatar } from './poc-snapshot.mjs';
 import { normalizeDigits, configuredPassword } from './auth.mjs';
 import { agentLabReply } from './agent-lab.mjs';
-import { normalizeAgentStudio } from './agent-studio.mjs';
 
 const publicDir=fileURLToPath(new URL('../public/',import.meta.url));
 function equal(a,b){const hash=x=>createHmac('sha256','repay-control-constant-compare').update(String(x||'')).digest();return timingSafeEqual(hash(a),hash(b));}
@@ -110,7 +109,7 @@ export function createApp({env=process.env,store,fetcher=fetch,journal=null}={})
         if(!limit('agent-channel:'+remote,40,60000))return json(res,429,{error:'Too many requests'},{'Retry-After':'60'});
         const input=await body(req);
         const messages=Array.isArray(input?.messages)?input.messages:[];
-        const plan=await agentLabReply({messages},env,fetcher,store.agentStudio());
+        const plan=await agentLabReply({messages},env,fetcher,{preferences:input?.preferences,preferredLanguage:input?.preferredLanguage});
         const results=plan.search?.state==='complete'&&Array.isArray(plan.search.results)?plan.search.results.slice(0,3).map(({title,url,domain})=>({title,url,domain})):[];
         return json(res,200,{reply:plan.reply,results});
       }
@@ -173,19 +172,9 @@ export function createApp({env=process.env,store,fetcher=fetch,journal=null}={})
           if(role==='team'||role==='viewer')return json(res,403,{error:'مختبر الوكيل متاح للمدير فقط'});
           if(!limit('agent-lab:'+remote,20,60000))return json(res,429,{error:'محاولات كثيرة؛ أعد المحاولة بعد دقيقة'}, {'Retry-After':'60'});
           const input=await body(req);
-          // Unsaved Studio edits are safe to preview in chat without becoming
-          // production behavior until the manager explicitly saves them.
-          return json(res,200,await agentLabReply(input,env,fetcher,normalizeAgentStudio(input.studio ?? store.agentStudio())));
+          return json(res,200,await agentLabReply({messages:input?.messages},env,fetcher));
         }
-        if(url.pathname==='/api/agent-studio'){
-          if(role==='team'||role==='viewer')return json(res,403,{error:'إدارة الوكيل متاحة للمدير فقط'});
-          if(req.method==='GET')return json(res,200,store.agentStudio());
-          if(req.method!=='POST'||!sameOrigin())return json(res,403,{error:'Forbidden'});
-          if(!limit('agent-studio:'+remote,30,60000))return json(res,429,{error:'محاولات كثيرة؛ أعد المحاولة بعد دقيقة'}, {'Retry-After':'60'});
-          const config=store.saveAgentStudio(await body(req));
-          if(journal)await journal.saveSnapshot('agent-studio',{state:'connected',config});
-          return json(res,200,config);
-        }
+        if(url.pathname==='/api/agent-studio')return json(res,410,{error:'إعدادات الوكيل تُدار من الكود فقط'});
         if(url.pathname==='/api/users/avatar'&&req.method==='POST'){
           if(!sameOrigin())return json(res,403,{error:'Forbidden'});
           const input=await body(req);
@@ -238,7 +227,7 @@ export function createApp({env=process.env,store,fetcher=fetch,journal=null}={})
         return json(res,404,{error:'Not found'});
       }
       if(req.method!=='GET'&&req.method!=='HEAD')return json(res,405,{error:'Method not allowed'});
-      const assets={'/dataroom':'dataroom/index.html','/dataroom/':'dataroom/index.html','/dataroom/room.css':'dataroom/room.css','/dataroom/room.js':'dataroom/room.js','/control-entry.js':'control-entry.js','/launch-readiness.js':'launch-readiness.js','/agent-lab.js':'agent-lab.js','/runtime-config.js':'runtime-config.js','/assets/repay-logo.png':'assets/repay-logo.png','/':'index.html','/index.html':'index.html','/dashboard.js':'dashboard.js','/styles.css':'styles.css','/export-pdf.js':'export-pdf.js','/vendor/pdf-lib.min.js':'vendor/pdf-lib.min.js','/vendor/html2canvas.min.js':'vendor/html2canvas.min.js','/repay-control.js':'repay-control.js','/fonts/Tajarib-Regular.otf':'fonts/Tajarib-Regular.otf','/fonts/Tajarib-Bold.otf':'fonts/Tajarib-Bold.otf','/fonts/Tajarib-License.pdf':'fonts/Tajarib-License.pdf'};
+      const assets={'/dataroom':'dataroom/index.html','/dataroom/':'dataroom/index.html','/dataroom/room.css':'dataroom/room.css','/dataroom/room.js':'dataroom/room.js','/control-entry.js':'control-entry.js','/launch-readiness.js':'launch-readiness.js','/agent/':'agent/index.html','/agent':'agent/index.html','/agent/agent.js':'agent/agent.js','/agent/agent.css':'agent/agent.css','/runtime-config.js':'runtime-config.js','/assets/repay-logo.png':'assets/repay-logo.png','/':'index.html','/index.html':'index.html','/dashboard.js':'dashboard.js','/styles.css':'styles.css','/export-pdf.js':'export-pdf.js','/vendor/pdf-lib.min.js':'vendor/pdf-lib.min.js','/vendor/html2canvas.min.js':'vendor/html2canvas.min.js','/repay-control.js':'repay-control.js','/fonts/Tajarib-Regular.otf':'fonts/Tajarib-Regular.otf','/fonts/Tajarib-Bold.otf':'fonts/Tajarib-Bold.otf','/fonts/Tajarib-License.pdf':'fonts/Tajarib-License.pdf'};
       const avatarAsset=/^\/assets\/avatars\/remoji-(0[1-9]|10)-still\.svg$/.test(url.pathname);
       const asset=avatarAsset?url.pathname.slice(1):assets[url.pathname];if(!asset)return json(res,404,{error:'Not found'});
       const types={'.svg':'image/svg+xml','.png':'image/png','.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.otf':'font/otf','.pdf':'application/pdf'};
@@ -251,7 +240,7 @@ export function createApp({env=process.env,store,fetcher=fetch,journal=null}={})
   const syncBackup=()=>{void readUsers();void readMeasurement();};
   const backupTimer=journal?setInterval(syncBackup,5*60000):null;
   backupTimer?.unref();
-  if(journal)server.once('listening',()=>{syncBackup();void journal.readSnapshot('agent-studio').then(saved=>{if(saved?.config)store.saveAgentStudio(saved.config);}).catch(()=>console.warn('Agent Studio restore failed'));});
+  if(journal)server.once('listening',()=>{syncBackup();});
   server.on('close',()=>{clearInterval(purgeTimer);clearInterval(backupTimer);});
   return {server,store};
 }
