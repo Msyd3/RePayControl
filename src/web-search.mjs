@@ -39,7 +39,8 @@ async function searchFirecrawl({ query, country }, env, fetcher) {
   const response = await fetcher(endpoint, {
     method: 'POST',
     headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query: countryQuery, limit: MAX_RESULTS, scrapeOptions: { formats: ['markdown'] } }),
+    body: JSON.stringify({ query: countryQuery, limit: MAX_RESULTS }),
+    signal: AbortSignal.timeout(9000),
   });
   if (!response.ok) throw Object.assign(new Error('تعذر إتمام البحث الآن'), { status: 502 });
   const payload = await response.json();
