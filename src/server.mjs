@@ -125,10 +125,13 @@ export function createApp({env=process.env,store,fetcher=fetch,journal=null}={})
         const input=await body(req);
         const messages=Array.isArray(input?.messages)?input.messages:[];
         const photoDeadline=Date.now()+79000;
-        const plan=await agentLabReply({messages},env,fetcher,{preferences:input?.preferences,preferredLanguage:input?.preferredLanguage});
-        const results=plan.search?.state==='complete'&&Array.isArray(plan.search.results)?(plan.search.provider==='flight-options'?plan.search.results:await attachSourceImages(plan.search.results,env,fetcher,photoDeadline)):[];
+        const plan=await agentLabReply({messages},env,fetcher,{preferences:input?.preferences,preferredLanguage:input?.preferredLanguage,preferredDepartureAirport:input?.preferredDepartureAirport,lastTravelDestination:input?.lastTravelDestination,lastReferences:input?.lastReferences});
+        const evidence=plan.search?.state==='complete'&&Array.isArray(plan.search.results)?plan.search.results:[];
+        const references=evidence.slice(0,3).map(({title,url,domain})=>({title,url,domain}));
+        const results=plan.showSources&&evidence.length?(plan.search.provider==='flight-options'?evidence:await attachSourceImages(evidence,env,fetcher,photoDeadline)):[];
+
         const service=(['book','order'].includes(plan.intent)||results.length&&['shopping','orders','bookings','travel','restaurants'].includes(plan.skill))?{kind:['order','search','compare'].includes(plan.intent)&&['shopping','orders'].includes(plan.skill)||plan.intent==='order'?'order':'booking',status:results.length?'options_ready':plan.status==='clarifying'?'clarifying':'unavailable',executionAllowed:false}:undefined;
-        return json(res,200,{reply:plan.reply,results,followUp:plan.followUp||'',...(service?{service}:{})});
+        return json(res,200,{reply:plan.reply,results,references,followUp:plan.followUp||'',...(service?{service}:{})});
       }
       if(url.pathname.startsWith('/api/dataroom/'))return await dataRoom(req,res,url,json,sameOrigin);
       if(url.pathname==='/health')return json(res,200,{status:'ok'});
@@ -189,7 +192,7 @@ export function createApp({env=process.env,store,fetcher=fetch,journal=null}={})
           if(role==='team'||role==='viewer')return json(res,403,{error:'مختبر الوكيل متاح للمدير فقط'});
           if(!limit('agent-lab:'+remote,20,60000))return json(res,429,{error:'محاولات كثيرة؛ أعد المحاولة بعد دقيقة'}, {'Retry-After':'60'});
           const input=await body(req);
-          return json(res,200,await agentLabReply({messages:input?.messages},env,fetcher));
+          return json(res,200,await agentLabReply({messages:input?.messages},env,fetcher,{lastReferences:input?.lastReferences}));
         }
         if(url.pathname==='/api/agent-studio')return json(res,410,{error:'إعدادات الوكيل تُدار من الكود فقط'});
         if(url.pathname==='/api/users/avatar'&&req.method==='POST'){
