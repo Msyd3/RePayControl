@@ -232,3 +232,33 @@ test('club official fixture is first, league second and Forza only when needed',
   assert.match(result.search.results[0].url,/alhilal\.com/);
   assert.match(result.reply,/7 مساء/);
 });
+
+test('official club fixture survives model failure, with one actionable source and real date',async()=>{
+  const {parseClubFixture}=await import('../src/research-answer.mjs');
+  const page='## المباريات\n### ديسمبر\nKingdom Arena دوري روشن السعودي\n16:00 / 17 ديسمبر 2026\n![Main logo](https://alhilal.com/logo.png)\nالهلال\nVS\n![Abha](https://alhilal.com/abha.png)\nأبها\nمركز المباراة\nPrince Faisal bin Fahd Stadium دوري روشن السعودي\n14:45 / 21 ديسمبر 2026\nالرياض\nVS\nالهلال';
+  assert.equal(parseClubFixture(page,'متى مباراة الهلال الجايه','2026-12-17').opponent,'أبها');
+  assert.equal(parseClubFixture(page,'متى مباراة الهلال الجايه','2026-12-18').opponent,'الرياض');
+  assert.equal(parseClubFixture(page,'متى مباراة الهلال والنصر؟','2026-12-17'),null);
+  const {groundedResearch}=await import('../src/research-answer.mjs');
+  const fixture=parseClubFixture(page,'متى مباراة الهلال الجايه','2026-12-17');
+  const source={title:'المباريات',url:'https://alhilal.com/ar/matches/mens-team/fixtures',domain:'alhilal.com',publicPage:page,fixture,imageChecked:true};
+  const result=await groundedResearch({question:'متى مباراة الهلال الجايه',sports:true,language:'ar',results:[source],officialDomains:['alhilal.com'],deadline:Date.now()+25000},{},async()=>{throw Error('model unavailable')});
+  assert.match(result.reply,/أبها.*17 ديسمبر.*المملكة أرينا/);
+  assert.match(result.reply,/16:00.*المنطقة الزمنية غير مذكورة/);
+  assert.equal(result.results.length,1);
+  assert.equal(result.followUp,'');
+});
+
+test('a newer official revised kickoff row answers directly without a second model request',async()=>{
+  const {parseClubFixture,groundedResearch}=await import('../src/research-answer.mjs');
+  const page='Kingdom Arena دوري روشن السعودي\n16:00 / 17 ديسمبر 2026\nالهلال\nVS\nأبها';
+  const fixture=parseClubFixture(page,'متى مباراة الهلال الجايه','2026-12-17');
+  const source={title:'المباريات',url:'https://alhilal.com/ar/matches/mens-team/fixtures',domain:'alhilal.com',publicPage:page,fixture};
+  const revision={title:'Revised Kickoff Times and Venues',url:'https://images.spl.com.sa/revised.pdf',domain:'images.spl.com.sa',publicPage:'| Thu, Dec 17 | 137 | Al Hilal | v | Abha | 7:00 PM | Kingdom Arena | Riyadh |'};
+  const result=await groundedResearch({question:'متى مباراة الهلال الجايه',sports:true,language:'ar',results:[source,revision],officialDomains:['alhilal.com','spl.com.sa'],deadline:Date.now()+25000},{},async()=>{throw Error('should not call model')});
+  assert.match(result.reply,/أبها.*17 ديسمبر.*المملكة أرينا/);
+  assert.match(result.reply,/7 مساءً بتوقيت الرياض/);
+  assert.equal(result.results.length,1);
+  assert.equal(result.results[0].url,revision.url);
+  assert.match(result.followUp,/أذكّرك/);
+});

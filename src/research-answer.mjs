@@ -31,7 +31,7 @@ export function sportsRequest(messages){
 // Verified club domains take precedence over competition sites. Results
 // from independent sports aggregators remain labelled as secondary.
 const clubRegistry=[
-  {match:/الهلال|al[ -]?hilal/iu,domains:['alhilal.com']},
+  {match:/الهلال|al[ -]?hilal/iu,domains:['alhilal.com'],fixtureUrl:'https://alhilal.com/ar/matches/mens-team/fixtures'},
   {match:/النصر|al[ -]?nassr/iu,domains:['alnassr.sa']},
   {match:/الاتحاد|al[ -]?ittihad/iu,domains:['ittihadclub.sa']},
   {match:/الأهلي|الاهلي|al[ -]?ahli/iu,domains:['alahlifc.sa']},
@@ -56,23 +56,106 @@ export function sportsSourcePriority(result,clubDomains=[],officialDomains=[]){
 }
 export async function sportsSearch(query, env, fetcher){
   const clubDomains=officialClubDomains(query),leagueDomains=registeredDomains(officialSportsRegistry,query),domains=[...clubDomains,...leagueDomains];
-  const lookup=async(q)=>webSearch({query:q,country:'SA',global:true},env,fetcher).catch(()=>({state:'unavailable',results:[]}));
+  const lookup=async(q)=>webSearch({query:q,country:'SA',global:true,webOnly:true},env,fetcher).catch(()=>({state:'unavailable',results:[]}));
   // Run the reads concurrently for speed but select evidence strictly in
   // club -> official competition -> Forza/other reputable provider order.
   const scope=ds=>' ('+ds.map(d=>'site:'+d).join(' OR ')+')';
   const club=clubDomains.length?lookup(query+' جدول المباريات التوقيت الملعب fixtures schedule'+scope(clubDomains)):Promise.resolve({results:[]});
-  const league=leagueDomains.length?lookup(query+' مواعيد المباريات التحديث الرسمي fixture kick-off'+scope(leagueDomains)):Promise.resolve({results:[]});
+  const league=leagueDomains.length?lookup(query+' موعد المباراة تعديل التوقيت Revised Kickoff Times مواعيد مباريات'+scope(leagueDomains)):Promise.resolve({results:[]});
   const general=lookup(query+' official club fixtures football');
   const forza=lookup(query+' match kickoff fixture site:forzafootball.com');
-  const [clubResult,leagueResult,generalResult,forzaResult]=await Promise.all([club,league,general,forza]);
-  const all=[...clubResult.results.filter(r=>isOfficial(r,clubDomains)),...leagueResult.results.filter(r=>isOfficial(r,leagueDomains)),...forzaResult.results.filter(r=>isOfficial(r,aggregatorDomains)&&!/(?:betting|odds|wager|\/play\/)/i.test(r.url)),...generalResult.results.filter(r=>!/(?:betting|odds|wager|\/play\/)/i.test(r.url))];
+  const directUrl=clubRegistry.find(x=>x.match.test(query)&&x.fixtureUrl)?.fixtureUrl;
+  // The club's actual fixture page is read at the same time as search, not
+  // after it. Keep it only when the contents contain a usable fixture.
+  const direct=directUrl&&isNextFixtureQuestion(query)?readPublicPage(directUrl,env,fetcher,6500).catch(()=>null):Promise.resolve(null);
+  const [clubResult,leagueResult,generalResult,forzaResult,directPage]=await Promise.all([club,league,general,forza,direct]);
+  const directFixture=directPage&&parseClubFixture(directPage.text,query);
+  const directResults=directFixture?[{url:directPage.url,title:'مباريات الهلال',domain:'alhilal.com',description:directFixture.evidence,image:directPage.image,imageChecked:true,publicPage:directPage.text,fixture:directFixture}]:[];
+  const all=[...directResults,...clubResult.results.filter(r=>isOfficial(r,clubDomains)),...leagueResult.results.filter(r=>isOfficial(r,leagueDomains)),...forzaResult.results.filter(r=>isOfficial(r,aggregatorDomains)&&!/(?:betting|odds|wager|\/play\/)/i.test(r.url)),...generalResult.results.filter(r=>!/(?:betting|odds|wager|\/play\/)/i.test(r.url))];
   const seen=new Set(),results=all.filter(r=>{if(seen.has(r.url))return false;seen.add(r.url);return true;});
-  results.sort((a,b)=>sportsSourcePriority(b,clubDomains,domains)-sportsSourcePriority(a,clubDomains,domains));
+  const revision=r=>isOfficial(r,domains)&&/revised|rescheduled|updated kick.off|new kick.off|تعديل|التوقيت المحدّث|الساعة الجديدة/iu.test(r.title+' '+r.description);
+  results.sort((a,b)=>sportsSourcePriority(b,clubDomains,domains)-sportsSourcePriority(a,clubDomains,domains)||Number(!!b.fixture)-Number(!!a.fixture)||Number(revision(b))-Number(revision(a)));
   // Preserve at least one candidate from each available tier.
   const byTier=[3,2,1,0].flatMap(t=>results.filter(r=>sportsSourcePriority(r,clubDomains,domains)===t).slice(0,t>=2?2:1));
   return {...generalResult,state:results.length?'complete':generalResult.state,results:byTier,officialDomains:domains,clubDomains};
 }
 const todayRiyadh=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+// Narrow deterministic fast path for the verified official club fixtures
+// layout. Never invent a timezone or reuse a past match. If markup changes,
+// the evidence-based model path still works for other sites and questions.
+const arMonths=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+const enMonths=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const asciiDigits=s=>String(s).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
+const plainLine=s=>s.replace(/!\[[^\]]*\]\([^)]*\)/g,'').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/[*#_]/g,'').trim();
+const normalizeTeam=s=>String(s).toLowerCase().replace(/[أإآ]/g,'ا').replace(/[^\p{L}]/gu,'');
+const isNextFixtureQuestion=q=>/(?:متى|موعد|الجاي|القادم|اليوم|بكر|next|when|upcoming)/iu.test(q)&&!/(?:نتيجة|انتهت|فاز|last|score|result)/iu.test(q);
+const isHilal=s=>/^(?:الهلال|alhilal)$/iu.test(normalizeTeam(s));
+export function parseClubFixture(raw,question,today=todayRiyadh()){
+  if(!isNextFixtureQuestion(question)||!clubRegistry[0].match.test(question))return null;
+  const lines=asciiDigits(raw).split(/\r?\n/).map(plainLine).filter(Boolean);
+  const dateRx=/^(\d{1,2}:\d{2})\s*\/\s*(\d{1,2})\s+([\p{L}]+)\s+(20\d{2})/u;
+  for(let i=0;i<lines.length;i++){
+    const m=lines[i].match(dateRx);if(!m)continue;
+    const month=arMonths.findIndex(v=>normalizeTeam(v)===normalizeTeam(m[3]));
+    if(month<0||Number(m[2])<1||Number(m[2])>31)continue;
+    const iso=m[4]+'-'+String(month+1).padStart(2,'0')+'-'+m[2].padStart(2,'0');
+    if(iso<today)continue;
+    const section=lines.slice(i+1,i+8);
+    const vs=section.findIndex(l=>/^(?:VS|v|×|ضد|مقابل)$/iu.test(l));
+    if(vs<1||vs+1>=section.length)continue;
+    const home=section[vs-1],away=section[vs+1];
+    if(!(isHilal(home)||isHilal(away))||[home,away].some(t=>t.length>50||!/^[\p{L}\s.-]+$/u.test(t)))continue;
+    const opponent=isHilal(home)?away:home;
+    const referred=clubRegistry.filter(c=>c.match.test(question));
+    if(referred.length>1&&!referred.every(c=>c.match.test(home+' '+away)))continue;
+    // Do not apply a generic next-match result to an explicit different
+    // opponent. Known competing club names are handled by the check above.
+    if(/(?:ضد|امام|أمام|against|versus)\s+/iu.test(question)&&!normalizeTeam(question).includes(normalizeTeam(opponent)))continue;
+    const venueLine=lines.slice(Math.max(0,i-3),i).reverse().find(l=>/arena|stadium|ملعب|أرينا|ارينا|استاد/iu.test(l))||'';
+    const competition=venueLine.match(/دوري روشن السعودي|دوري روشن|كأس [\p{L}\s]+|ROSHN Saudi League/iu)?.[0]||'';
+    const venue=venueLine.replace(competition,'').trim();
+    const zone=lines.slice(Math.max(0,i-2),i+vs+3).some(l=>/(?:بتوقيت (?:الرياض|السعودية|المملكة|مكة)|Riyadh time|Saudi(?: Arabia)? time|UTC\s*\+3|GMT\s*\+3)/iu.test(l));
+    return {home,away,opponent,iso,day:Number(m[2]),month,year:Number(m[4]),clock:m[1],competition,venue,zone,evidence:[venueLine,lines[i],home,'VS',away].filter(Boolean).join(' | ')};
+  }
+  return null;
+}
+function teamAliases(t){const n=normalizeTeam(t);const groups=[['الهلال','alhilal'],['ابها','abha'],['النصر','alnassr'],['الاتحاد','alittihad'],['الاهلي','alahli'],['الشباب','alshabab'],['الرياض','alriyadh'],['الفيصلي','alfaisaly']];return groups.find(g=>g.map(normalizeTeam).includes(n))?.map(normalizeTeam)||[n];}
+function sameTeam(a,b){return teamAliases(a).includes(normalizeTeam(b));}
+function revisedFixture(evidence,sources,fixture){
+  // Match both teams and exact date in one official revised schedule row.
+  for(let i=0;i<evidence.length;i++){
+    const e=evidence[i];
+    if(!e.official||!/revised|rescheduled|new kick.off|تعديل|التوقيت المحدّث|الساعة الجديدة/iu.test(e.title+' '+e.snippet+' '+e.publicPage.slice(0,900)))continue;
+    const raw=asciiDigits(e.publicPage+'\n'+e.snippet).replace(/<tr[^>]*>/gi,'\n').replace(/<\/t[dh]>\s*<t[dh][^>]*>/gi,' | ').replace(/<[^>]+>/g,' ');
+    for(const line of raw.split('\n')){
+      const cols=line.split('|').map(plainLine).filter(Boolean);
+      if(cols.length<6)continue;
+      const x=cols.findIndex(t=>sameTeam(t,fixture.home)),y=cols.findIndex(t=>sameTeam(t,fixture.away));
+      if(x<0||y<0||x===y)continue;
+      const d=cols.slice(0,Math.min(x,y)).join(' ');
+      if(!new RegExp('(?:^|[^0-9])'+fixture.day+'(?:[^0-9]|$)').test(d)||!new RegExp(arMonths[fixture.month]+'|'+enMonths[fixture.month],'iu').test(d))continue;
+      const clock=cols.slice(Math.max(x,y)+1).find(t=>/^\d{1,2}:\d{2}\s*(?:AM|PM|م|ص)?$/iu.test(t));
+      if(!clock)continue;
+      const city=cols.at(-1);
+      if(!/^(?:Riyadh|الرياض)$/iu.test(city))continue;
+      return {source:sources[i],clock,venue:cols.at(-2)||fixture.venue};
+    }
+  }
+  return null;
+}
+function fixtureReply(f,source,english,revision=null){
+  let clock=revision?.clock||f.clock;
+  const match=clock.match(/^(\d{1,2}):(\d{2})\s*(AM|PM|م|ص)?$/iu);
+  const verified=!!revision||f.zone;
+  if(match&&verified){let h=Number(match[1]);const suffix=match[3]?.toLowerCase();const pm=suffix?suffix==='pm'||suffix==='م':h>=12;clock=english?`${h%12||12}:${match[2]} ${pm?'PM':'AM'}`:`${h%12||12}${match[2]==='00'?'':':'+match[2]} ${pm?'مساءً':'صباحًا'}`;}
+  const venue=(revision?.venue||f.venue).replace(/Kingdom Arena/ig,english?'Kingdom Arena':'المملكة أرينا');
+  const fixtureDate=new Date(f.iso+'T12:00:00Z');
+  const weekday=new Intl.DateTimeFormat(english?'en-US':'ar-SA',{weekday:'long',timeZone:'Asia/Riyadh'}).format(fixtureDate);
+  const date=english?`${weekday}, ${enMonths[f.month]} ${f.day}`:`${weekday} ${f.day} ${arMonths[f.month]}`;
+  const reply=english?`Al Hilal play ${f.opponent} on ${date}${venue?' at '+venue:''}${f.competition?' in '+f.competition:''}. ${verified?'Kickoff: '+clock+' Riyadh time.':'The club lists '+clock+' (time zone not specified).'}`:`الهلال يلعب ضد ${f.opponent} ${date}${venue?' في '+venue:''}${f.competition?' ضمن '+f.competition:''}. ${verified?'الساعة '+clock+' بتوقيت الرياض.':'الموعد المعروض '+clock+' (المنطقة الزمنية غير مذكورة).'}`;
+  const chosen=revision?.source||source;
+  return {reply,results:[{...chosen,title:revision?(english?'Official revised kickoff':'الموعد المحدّث من الدوري'):english?'Official club fixtures':'مباريات الهلال الرسمية'}],followUp:verified?(english?'Want a reminder before the match?':'تبي أذكّرك قبل المباراة؟'):'',verified};
+}
 const clean = s => typeof s==='string'?s.replace(/https?:\/\/[^\s]+/gi,'').replace(/[\u0000-\u001f\u007f]/g,' ').trim():'';
 export function evidenceFallback(results, english, sports=false) {
   const lead = english
@@ -85,19 +168,26 @@ export function evidenceFallback(results, english, sports=false) {
 export async function groundedResearch({question,results,language,sports=false,news=false,deadline,officialDomains=[],clubDomains=officialClubDomains(question),commerce=false},env,fetcher) {
   const english=language==='en';
   let sources=results.slice(0,sports?6:4);
-  const fallback=()=>({reply:evidenceFallback(sources,english,sports),results:sources.slice(0,3),followUp:commerce&&sources.length?(english?'Which option should I help you prepare?':'أي خيار تبي أجهز لك طلبه؟'):''});
+  const fallback=()=>({reply:evidenceFallback(sources,english,sports),results:sources.slice(0,sports?1:3),followUp:commerce&&sources.length?(english?'Which option should I help you prepare?':'أي خيار تبي أجهز لك طلبه؟'):''});
   if(!sources.length)return fallback();
   const now=Date.now();
   // Read the best two pages in parallel. Preserve the search snippet when
   // a page is inaccessible; never substitute a guessed schedule.
-  const allowReading=deadline-now>14000;
+  const allowReading=deadline-now>(sports?5000:14000);
   const pages=allowReading?await Promise.all(sources.slice(0,sports?4:2).map(async s=>{
-    try{const url=new URL(s.url);if(isOfficial(s,officialDomains))url.hash='';return await readPublicPage(url.href,env,fetcher);}catch{return null;}
+    try{if(s.publicPage)return {text:s.publicPage,image:s.image};const url=new URL(s.url);if(isOfficial(s,officialDomains))url.hash='';return await readPublicPage(url.href,env,fetcher,sports?6500:10000);}catch{return null;}
   })):[];
   sources=sources.map((s,i)=>pages[i]?{...s,image:s.image||pages[i].image||'',imageChecked:true}:s);
   const evidence=sources.map((s,i)=>({id:i+1,title:s.title,url:s.url,official:isOfficial(s,officialDomains),priority:sportsSourcePriority(s,clubDomains,officialDomains),snippet:s.description,publicPage:pages[i]?.text?.slice(0,6500)||''}));
-  const remaining=Math.min(41000,deadline-Date.now());
-  if(remaining<2000)return fallback();
+  const parsed=sports?sources.map((s,i)=>({s,f:s.fixture||(isOfficial(s,clubDomains)&&parseClubFixture(pages[i]?.text||'',question))})).find(x=>x.f):null;
+  const directAnswer=parsed?fixtureReply(parsed.f,parsed.s,english,revisedFixture(evidence,sources,parsed.f)):null;
+  // Structured fixture rows provide a useful immediate answer even when the
+  // model times out. An explicit revised row takes precedence over the club's
+  // clock without timezone. For unknown clocks, still try the model briefly.
+  if(directAnswer?.verified)return directAnswer;
+  const sportsFallback=()=>directAnswer||fallback();
+  const remaining=Math.min(sports?14000:41000,deadline-Date.now());
+  if(remaining<2000)return sportsFallback();
   try{
     const response=await fetcher((env.AGENT_MODEL_BASE_URL||'https://api.x.ai/v1').replace(/\/$/,'')+'/chat/completions',{
       method:'POST',headers:{Authorization:'Bearer '+env.AGENT_MODEL_API_KEY,'Content-Type':'application/json'},signal:AbortSignal.timeout(remaining),
@@ -106,12 +196,12 @@ export async function groundedResearch({question,results,language,sports=false,n
         {role:'user',content:JSON.stringify({question,sports,news,commerce,evidence})}
       ]})
     });
-    if(!response.ok)return fallback();
+    if(!response.ok)return sportsFallback();
     const data=await response.json();
     const p=JSON.parse(data?.choices?.[0]?.message?.content||'{}');
     let answer=typeof p.answer==='string'?p.answer.trim().replace(/https?:\/\/[^\s]+/gi,'').slice(0,1400):'';
     let ids=Array.isArray(p.sourceIds)?[...new Set(p.sourceIds.filter(i=>Number.isInteger(i)&&i>=1&&i<=sources.length))].slice(0,3):[];
-    if(!answer||!ids.length)return fallback();
+    if(!answer||!ids.length)return sportsFallback();
     let clockVerified=false;
     if(sports){
       // Do not repeat a raw clock from a dynamic fixture card as local time.
@@ -140,17 +230,28 @@ export async function groundedResearch({question,results,language,sports=false,n
         }
       }
     }
-    if(sports&&p.officialVerified===true){
+    if(sports&&p.officialVerified===true&&!clockVerified){
       const selected=ids.filter(i=>isOfficial(sources[i-1],officialDomains)).sort((a,b)=>sportsSourcePriority(sources[b-1],clubDomains,officialDomains)-sportsSourcePriority(sources[a-1],clubDomains,officialDomains))[0];
-      if(!selected)return fallback();
+      if(!selected)return sportsFallback();
       ids=[selected];
     }
     const labels=new Map((Array.isArray(p.labels)?p.labels:[]).filter(x=>x&&Number.isInteger(x.id)&&typeof x.title==='string').map(x=>[x.id,clean(x.title).slice(0,110)]));
+    // One supporting source, not a directory of links. If no confirmed time
+    // and the model omits the actual fixture, prefer the parsed official row.
+    if(sports&&directAnswer&&!clockVerified)return directAnswer;
+    if(sports){
+      if(clockVerified&&typeof p.kickoffEvidence==='string'){
+        const norm=t=>String(t||'').replace(/\s+/g,' ').trim().toLowerCase();
+        const supporting=ids.find(i=>norm([evidence[i-1].title,evidence[i-1].snippet,evidence[i-1].publicPage].join(' ')).includes(norm(p.kickoffEvidence)));
+        if(supporting)ids=[supporting];
+      }
+      ids=ids.slice(0,1);
+    }
     const selected=ids.map(i=>({...sources[i-1],title:labels.get(i)||sources[i-1].title}));
     let followUp=commerce?(english?'Which option should I help you prepare?':'أي خيار تبي أجهز لك طلبه؟'):'';
     // Require verified kickoff evidence before suggesting the time-based next step.
     if(sports&&clockVerified&&/(?:القادم|الجاي|القادمة|الجايه|متى|موعد|next|when|kickoff)/iu.test(question))
       followUp=english?'Want me to remind you before the match?':'تبي أذكّرك قبل المباراة؟';
     return {reply:answer,results:selected,followUp,verified:true};
-  }catch{return fallback();}
+  }catch{return sportsFallback();}
 }

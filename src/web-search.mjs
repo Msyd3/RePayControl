@@ -56,7 +56,7 @@ function countryContext(country) {
   return country === 'SA' ? 'Saudi Arabia' : country;
 }
 
-function normalizeResults(items,images=[]) {
+function normalizeResults(items,images=[],descriptionLimit=420) {
   return (Array.isArray(items) ? items : []).map(item => {
     const url = safeUrl(item?.url || item?.link);
     if (!url) return null;
@@ -64,13 +64,13 @@ function normalizeResults(items,images=[]) {
       title: safeText(item?.title, 180) || hostname(url),
       url,
       domain: hostname(url),
-      description: safeText(item?.description || item?.content || item?.snippet, 420),
+      description: safeText(item?.description || item?.content || item?.snippet, descriptionLimit),
       image: safeImage(item?.image || item?.imageUrl || item?.thumbnail) || imageFromMetadata(item?.metadata,url) || imageForPage(item,images),
     };
   }).filter(Boolean).slice(0, MAX_RESULTS);
 }
 
-async function searchFirecrawl({ query, country, news, global }, env, fetcher) {
+async function searchFirecrawl({ query, country, news, global, webOnly }, env, fetcher) {
   const apiKey = env.WEB_SEARCH_API_KEY || '';
   if (!apiKey) return { state: 'not_configured', provider: 'firecrawl', results: [] };
   const endpoint = (env.WEB_SEARCH_ENDPOINT || 'https://api.firecrawl.dev/v2/search').replace(/\/$/, '');
@@ -78,13 +78,13 @@ async function searchFirecrawl({ query, country, news, global }, env, fetcher) {
   const response = await fetcher(endpoint, {
     method: 'POST',
     headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query: countryQuery, limit: MAX_RESULTS, ...(news?{sources:[{type:'news'},{type:'images'}],tbs:'qdr:w'}:{sources:[{type:'web'},{type:'images'}]}) }),
+    body: JSON.stringify({ query: countryQuery, limit: MAX_RESULTS, ...(news?{sources:[{type:'news'},{type:'images'}],tbs:'qdr:w'}:{sources:webOnly?[{type:'web'}]:[{type:'web'},{type:'images'}]}) }),
     signal: AbortSignal.timeout(9000),
   });
   if (!response.ok) throw Object.assign(new Error('تعذر إتمام البحث الآن'), { status: 502 });
   const payload = await response.json();
   const items = (news?payload?.data?.news:payload?.data?.web) || payload?.data?.web || payload?.data || payload?.results || [];
-  return { state: 'complete', provider: 'firecrawl', query: countryQuery, country, results: normalizeResults(items,payload?.data?.images) };
+  return { state: 'complete', provider: 'firecrawl', query: countryQuery, country, results: normalizeResults(items,payload?.data?.images,webOnly?1200:420) };
 }
 
 export async function webSearch(input, env = process.env, fetcher = fetch) {
@@ -93,7 +93,7 @@ export async function webSearch(input, env = process.env, fetcher = fetch) {
   const provider = safeText(env.WEB_SEARCH_PROVIDER || 'disabled', 80).toLowerCase();
   if (!query) return { state: 'not_ready', provider, country, results: [] };
   if (provider === 'disabled' || !provider) return { state: 'not_configured', provider: 'disabled', country, results: [] };
-  if (provider === 'firecrawl') return searchFirecrawl({ query, country, news: input?.news===true, global: input?.global===true }, env, fetcher);
+  if (provider === 'firecrawl') return searchFirecrawl({ query, country, news: input?.news===true, global: input?.global===true, webOnly:input?.webOnly===true }, env, fetcher);
   return { state: 'unsupported_provider', provider, country, results: [] };
 }
 
