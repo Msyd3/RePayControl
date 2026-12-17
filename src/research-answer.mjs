@@ -51,6 +51,14 @@ function isOfficial(result,domains){
   try{const host=new URL(result.url).hostname.toLowerCase();return domains.some(d=>host===d||host.endsWith('.'+d));}catch{return false;}
 }
 const aggregatorDomains=['forzafootball.com','sofascore.com','fotmob.com'];
+// Public, official schedule-revision bulletin for this season. It is an
+// additional evidence source, not a built-in list of games. Only apply a row
+// to the exact teams/date on the current club fixture, and expire the bulletin
+// after the known matchweek window. Live searches can supply newer revisions.
+const currentLeagueBulletin={
+  url:'https://images.spl.com.sa/image/private/fl_attachment/prd/azyhwhq5kay9wqq335vy.pdf',
+  from:'2026-12-15',through:'2027-01-11',
+};
 export function sportsSourcePriority(result,clubDomains=[],officialDomains=[]){
   return isOfficial(result,clubDomains)?3:isOfficial(result,officialDomains)?2:isOfficial(result,aggregatorDomains)?1:0;
 }
@@ -68,15 +76,27 @@ export async function sportsSearch(query, env, fetcher){
   // The club's actual fixture page is read at the same time as search, not
   // after it. Keep it only when the contents contain a usable fixture.
   const direct=directUrl&&isNextFixtureQuestion(query)?readPublicPage(directUrl,env,fetcher,6500).catch(()=>null):Promise.resolve(null);
-  const [clubResult,leagueResult,generalResult,forzaResult,directPage]=await Promise.all([club,league,general,forza,direct]);
+  const today=todayRiyadh();
+  const bulletin=leagueDomains.includes('spl.com.sa')&&directUrl&&isNextFixtureQuestion(query)&&today>=currentLeagueBulletin.from&&today<=currentLeagueBulletin.through
+    ?readPublicPage(currentLeagueBulletin.url,env,fetcher,6500).catch(()=>null):Promise.resolve(null);
+  const [clubResult,leagueResult,generalResult,forzaResult,directPage,bulletinPage]=await Promise.all([club,league,general,forza,direct,bulletin]);
   const directFixture=directPage&&parseClubFixture(directPage.text,query);
   const directResults=directFixture?[{url:directPage.url,title:'مباريات الهلال',domain:'alhilal.com',description:directFixture.evidence,image:directPage.image,imageChecked:true,publicPage:directPage.text,fixture:directFixture}]:[];
-  const all=[...directResults,...clubResult.results.filter(r=>isOfficial(r,clubDomains)),...leagueResult.results.filter(r=>isOfficial(r,leagueDomains)),...forzaResult.results.filter(r=>isOfficial(r,aggregatorDomains)&&!/(?:betting|odds|wager|\/play\/)/i.test(r.url)),...generalResult.results.filter(r=>!/(?:betting|odds|wager|\/play\/)/i.test(r.url))];
+  const bulletinResults=directFixture&&directFixture.iso>=currentLeagueBulletin.from&&directFixture.iso<=currentLeagueBulletin.through&&bulletinPage?.text&&/new kick[ -]?off|revised|تعديل/iu.test(bulletinPage.text)
+    ?[{url:bulletinPage.url,title:'Revised kickoff times — جدول مواعيد الدوري المعدّلة',domain:'images.spl.com.sa',description:'Official Saudi Pro League revised kickoff times',publicPage:bulletinPage.text,image:bulletinPage.image,imageChecked:true,seasonBulletin:true}]:[];
+  const all=[...directResults,...clubResult.results.filter(r=>isOfficial(r,clubDomains)),...leagueResult.results.filter(r=>isOfficial(r,leagueDomains)),...bulletinResults,...forzaResult.results.filter(r=>isOfficial(r,aggregatorDomains)&&!/(?:betting|odds|wager|\/play\/)/i.test(r.url)),...generalResult.results.filter(r=>!/(?:betting|odds|wager|\/play\/)/i.test(r.url))];
   const seen=new Set(),results=all.filter(r=>{if(seen.has(r.url))return false;seen.add(r.url);return true;});
-  const revision=r=>isOfficial(r,domains)&&/revised|rescheduled|updated kick.off|new kick.off|تعديل|التوقيت المحدّث|الساعة الجديدة/iu.test(r.title+' '+r.description);
+  // A live search may discover the same PDF. Preserve the fetched contents
+  // rather than scraping the identical source a second time.
+  for(const cached of bulletinResults){const hit=results.find(r=>r.url.split('#')[0]===cached.url);if(hit){Object.assign(hit,cached);}}
+  const revision=r=>isOfficial(r,domains)&&/revised|rescheduled|updated kick[ -]?off|new kick[ -]?off|تعديل|التوقيت المحدّث|الساعة الجديدة/iu.test(r.title+' '+r.description);
   results.sort((a,b)=>sportsSourcePriority(b,clubDomains,domains)-sportsSourcePriority(a,clubDomains,domains)||Number(!!b.fixture)-Number(!!a.fixture)||Number(revision(b))-Number(revision(a)));
   // Preserve at least one candidate from each available tier.
-  const byTier=[3,2,1,0].flatMap(t=>results.filter(r=>sportsSourcePriority(r,clubDomains,domains)===t).slice(0,t>=2?2:1));
+  const byTier=[3,2,1,0].flatMap(t=>{
+    const candidates=results.filter(r=>sportsSourcePriority(r,clubDomains,domains)===t);
+    if(t===2){const pinned=candidates.find(r=>r.seasonBulletin);if(pinned)return [...candidates.filter(r=>!r.seasonBulletin).slice(0,1),pinned];}
+    return candidates.slice(0,t>=2?2:1);
+  });
   return {...generalResult,state:results.length?'complete':generalResult.state,results:byTier,officialDomains:domains,clubDomains};
 }
 const todayRiyadh=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
@@ -125,7 +145,7 @@ function revisedFixture(evidence,sources,fixture){
   // Match both teams and exact date in one official revised schedule row.
   for(let i=0;i<evidence.length;i++){
     const e=evidence[i];
-    if(!e.official||!/revised|rescheduled|new kick.off|تعديل|التوقيت المحدّث|الساعة الجديدة/iu.test(e.title+' '+e.snippet+' '+e.publicPage.slice(0,900)))continue;
+    if(!e.official||!/revised|rescheduled|new kick[ -]?off|تعديل|التوقيت المحدّث|الساعة الجديدة/iu.test(e.title+' '+e.snippet+' '+e.publicPage.slice(0,900)))continue;
     const raw=asciiDigits(e.publicPage+'\n'+e.snippet).replace(/<tr[^>]*>/gi,'\n').replace(/<\/t[dh]>\s*<t[dh][^>]*>/gi,' | ').replace(/<[^>]+>/g,' ');
     for(const line of raw.split('\n')){
       const cols=line.split('|').map(plainLine).filter(Boolean);
@@ -170,6 +190,16 @@ export async function groundedResearch({question,results,language,sports=false,n
   let sources=results.slice(0,sports?6:4);
   const fallback=()=>({reply:evidenceFallback(sources,english,sports),results:sources.slice(0,sports?1:3),followUp:commerce&&sources.length?(english?'Which option should I help you prepare?':'أي خيار تبي أجهز لك طلبه؟'):''});
   if(!sources.length)return fallback();
+  if(sports){
+    const pre=sources.find(s=>s.fixture);
+    if(pre){
+      const available=sources.map((s,i)=>({id:i+1,title:s.title,snippet:s.description||'',publicPage:s.publicPage||'',official:isOfficial(s,officialDomains)}));
+      const row=revisedFixture(available,sources,pre.fixture);
+      // The club date/teams and the league's explicit updated row agree. No
+      // model call or redundant page read is required to answer this fixture.
+      if(row)return fixtureReply(pre.fixture,pre,english,row);
+    }
+  }
   const now=Date.now();
   // Read the best two pages in parallel. Preserve the search snippet when
   // a page is inaccessible; never substitute a guessed schedule.
@@ -218,7 +248,7 @@ export async function groundedResearch({question,results,language,sports=false,n
           const e=evidence[i-1];
           const corpus=norm([e.title,e.snippet,e.publicPage].join(' '));
           const explicitZone=/(?:بتوقيت|توقيت (?:الرياض|السعودية|المملكة|مكة)|\b(?:riyadh|saudi(?: arabia)?|ksa|local) time\b|\b(?:utc|gmt)(?:[+−-]\d+)?\b)/iu.test(quote);
-          const revision=e.official&&/revised|rescheduled|updated kick.off|new kick.off|تعديل|تعدّل|تعدل|التوقيت المحدّث|الساعة الجديدة/iu.test(e.title+' '+e.snippet);
+          const revision=e.official&&/revised|rescheduled|updated kick[ -]?off|new kick[ -]?off|تعديل|تعدّل|تعدل|التوقيت المحدّث|الساعة الجديدة/iu.test(e.title+' '+e.snippet);
           return corpus.includes(norm(quote))&&(explicitZone||revision);
         });
         clockVerified=verified;

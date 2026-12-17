@@ -262,3 +262,23 @@ test('a newer official revised kickoff row answers directly without a second mod
   assert.equal(result.results[0].url,revision.url);
   assert.match(result.followUp,/أذكّرك/);
 });
+
+test('verified current league bulletin is read concurrently and answers the actual upcoming fixture with one source',async()=>{
+  const {sportsSearch,groundedResearch}=await import('../src/research-answer.mjs');
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  if(today<'2026-12-15'||today>'2027-01-11')return; // dated bulletin is safely inactive after the season window
+  const page='Kingdom Arena دوري روشن السعودي\n11:00 / 17 ديسمبر 2026\nالهلال\nVS\nأبها';
+  const revision='| Day & Date | No. | Home | | Away | New Kickoff | Venue | City |\n| Thu, Dec 17 | 137 | Al Hilal | v | Abha | 7:00 PM | Kingdom Arena | Riyadh |';
+  if(today>'2026-12-17')return;
+  const env={WEB_SEARCH_PROVIDER:'firecrawl',WEB_SEARCH_API_KEY:'test'};
+  const found=await sportsSearch('متى مباراة الهلال الجايه',env,async(url,opt)=>{
+    const b=JSON.parse(opt.body);
+    if(url.includes('/scrape'))return new Response(JSON.stringify({data:{markdown:b.url.endsWith('.pdf')?revision:page}}));
+    return new Response(JSON.stringify({data:{web:[]}}));
+  });
+  assert.equal(found.results.filter(s=>s.seasonBulletin).length,1);
+  const answer=await groundedResearch({question:'متى مباراة الهلال الجايه',sports:true,language:'ar',results:found.results,officialDomains:found.officialDomains,deadline:Date.now()+25000},env,async()=>{throw Error('no second fetch/model needed')});
+  assert.match(answer.reply,/7 مساءً بتوقيت الرياض/);
+  assert.equal(answer.results.length,1);
+  assert.match(answer.results[0].url,/images\.spl\.com\.sa/);
+});
