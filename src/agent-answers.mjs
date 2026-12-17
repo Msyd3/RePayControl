@@ -18,7 +18,7 @@ export function redactMessage(value){
   // Secret assignment, email, identifiers, access tokens and private URLs never reach the model.
   if (/(?:رمز\s*(?:التحقق|الدخول|الامان)|كلمة\s*(?:المرور|السر)|الرقم\s*السري|رقم\s*(?:هويتي|الهوية|الجواز|البطاقة|الحساب)|\botp\b|\bcvv\b|password|passcode|verification code|national id|passport number|card number|api.?key|access.?token)\s*(?:هو|هي|is|[:=])?\s*[\p{L}\d_-]*\d{2,}/iu.test(text)||/(?:password|كلمة السر|كلمة المرور|api.?key|access.?token)\s*(?:is|هو|هي|[:=])\s*\S+/iu.test(text)) return '[بيانات حساسة محجوبة]';
   if (/^\d{3,8}$/.test(text)) return '[رقم محجوب]';
-  return text.replace(/(?<!\d)\+?\d(?:[\d ()-]{7,})\d(?!\d)/g,'[رقم محجوب]').replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi,'[بريد محجوب]').replace(/\bSA\d{22}\b/gi,'[حساب محجوب]').replace(/https?:\/\/[^\s]+[?#][^\s]*/gi,'[رابط خاص محجوب]');
+  return text.replace(/(?<!\d)\+?\d(?:[\d ()-]{7,})\d(?!\d)/g,v=>/^20\d{2}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v?v:'[رقم محجوب]').replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi,'[بريد محجوب]').replace(/\bSA\d{22}\b/gi,'[حساب محجوب]').replace(/https?:\/\/[^\s]+[?#][^\s]*/gi,'[رابط خاص محجوب]');
 }
 export function quickAnswer(current, language, messages=[], preferences=[]){
   const s=canonical(current), en=language==='en', say=(a,b)=>en?b:a;

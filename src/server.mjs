@@ -126,7 +126,7 @@ export function createApp({env=process.env,store,fetcher=fetch,journal=null}={})
         const messages=Array.isArray(input?.messages)?input.messages:[];
         const photoDeadline=Date.now()+79000;
         const plan=await agentLabReply({messages},env,fetcher,{preferences:input?.preferences,preferredLanguage:input?.preferredLanguage});
-        const results=plan.search?.state==='complete'&&Array.isArray(plan.search.results)?await attachSourceImages(plan.search.results,env,fetcher,photoDeadline):[];
+        const results=plan.search?.state==='complete'&&Array.isArray(plan.search.results)?(plan.search.provider==='flight-options'?plan.search.results:await attachSourceImages(plan.search.results,env,fetcher,photoDeadline)):[];
         const service=(['book','order'].includes(plan.intent)||results.length&&['shopping','orders','bookings','travel','restaurants'].includes(plan.skill))?{kind:['order','search','compare'].includes(plan.intent)&&['shopping','orders'].includes(plan.skill)||plan.intent==='order'?'order':'booking',status:results.length?'options_ready':plan.status==='clarifying'?'clarifying':'unavailable',executionAllowed:false}:undefined;
         return json(res,200,{reply:plan.reply,results,followUp:plan.followUp||'',...(service?{service}:{})});
       }
