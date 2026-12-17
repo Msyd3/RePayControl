@@ -203,9 +203,8 @@ test('an official fixture card with an unspecified timezone cannot produce a con
     if(url.includes('/scrape'))return new Response(JSON.stringify({data:{markdown:'الهلال وأبها 11:00'}}));
     return new Response(JSON.stringify({data:{web:[{title:'جدول المباريات',url:'https://www.spl.com.sa/ar/fixtures-results',description:'الهلال وأبها 11:00'}]}}));
   });
-  assert.match(r.reply,/11:00/);
-  assert.match(r.reply,/المنطقة الزمنية غير مؤكدة/);
-  assert.doesNotMatch(r.reply,/بتوقيت الرياض/);
+  assert.doesNotMatch(r.reply,/11:00/);
+  assert.match(r.reply,/توقيت بداية المباراة في السعودية غير مؤكد/);
   assert.equal(r.followUp,'');
   assert.equal(r.search.results.length,1);
 });
@@ -244,7 +243,8 @@ test('official club fixture survives model failure, with one actionable source a
   const source={title:'المباريات',url:'https://alhilal.com/ar/matches/mens-team/fixtures',domain:'alhilal.com',publicPage:page,fixture,imageChecked:true};
   const result=await groundedResearch({question:'متى مباراة الهلال الجايه',sports:true,language:'ar',results:[source],officialDomains:['alhilal.com'],deadline:Date.now()+25000},{},async()=>{throw Error('model unavailable')});
   assert.match(result.reply,/أبها.*17 ديسمبر.*المملكة أرينا/);
-  assert.match(result.reply,/16:00.*المنطقة الزمنية غير مذكورة/);
+  assert.doesNotMatch(result.reply,/16:00/);
+  assert.match(result.reply,/ما قدرت أتأكد من ساعة البداية بتوقيت السعودية/);
   assert.equal(result.results.length,1);
   assert.equal(result.followUp,'');
 });
@@ -281,4 +281,20 @@ test('verified current league bulletin is read concurrently and answers the actu
   assert.match(answer.reply,/7 مساءً بتوقيت الرياض/);
   assert.equal(answer.results.length,1);
   assert.match(answer.results[0].url,/images\.spl\.com\.sa/);
+});
+
+test('source UTC and foreign fixed offsets normalize to Riyadh, ambiguous browser clocks never display',async()=>{
+  const {verifiedSaudiClock,groundedResearch}=await import('../src/research-answer.mjs');
+  assert.equal(verifiedSaudiClock('17 December 2026, 16:00 UTC'),19*60);
+  assert.equal(verifiedSaudiClock('11:00 GMT-5'),19*60);
+  assert.equal(verifiedSaudiClock('7 مساء بتوقيت الرياض'),19*60);
+  assert.equal(verifiedSaudiClock('11:00 local time'),null);
+  assert.equal(verifiedSaudiClock('11:00'),null);
+  assert.equal(verifiedSaudiClock('11:00 بتوقيت نيويورك'),null);
+  assert.equal(verifiedSaudiClock('23:00 UTC'),null);
+  const source={title:'Official match',domain:'alhilal.com',url:'https://alhilal.com/match',description:'Al Hilal vs Abha, December 17, 16:00 UTC'};
+  const result=await groundedResearch({question:'متى مباراة الهلال؟',sports:true,language:'ar',results:[source],officialDomains:['alhilal.com'],deadline:Date.now()+20000},{},async(url,opt)=>new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({answer:'الهلال وأبها الساعة 11:00',answerWithoutTime:'الهلال ضد أبها يوم 17 ديسمبر.',sourceIds:[1],kickoffEvidence:'December 17, 16:00 UTC'})}}]})));
+  assert.match(result.reply,/17 ديسمبر.*7 مساءً بتوقيت السعودية/);
+  assert.doesNotMatch(result.reply,/11:00|16:00/);
+  assert.equal(result.results.length,1);
 });
