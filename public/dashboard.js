@@ -39,8 +39,8 @@ function userName(user){
   return `<span class="user-with-avatar">${avatar}<span>${esc(user.name)}</span></span>`;
 }
 function pocUsersTable(users){
-  return table(['رقم قائمة الانتظار','المستخدم','الجوال','طلبات التحويل','المحادثات'],users.map(u=>[
-    numeric(u.waitlistNumber),userName(u),`<bdi>${esc(u.mobile)}</bdi>`,numeric(u.operations),numeric(u.conversations)
+  return table(['رقم قائمة الانتظار','المستخدم','معرّف المستخدم','الجوال','طلبات التحويل','المحادثات'],users.map(u=>[
+    numeric(u.waitlistNumber),userName(u),`<bdi class="account-id">${esc(u.userId??'—')}</bdi>`,`<bdi>${esc(u.mobile)}</bdi>`,numeric(u.operations),numeric(u.conversations)
   ]));
 }
 function issuesTable(issues){
