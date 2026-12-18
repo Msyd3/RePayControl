@@ -76,3 +76,11 @@ test('API protects admin data, validates origins, and separates browser/server i
   const overview=await fetch(origin+'/api/overview',{headers:{Cookie:cookie}});assert.equal(overview.status,200);assert.equal((await overview.json()).totals.revenueMinor,900);
   const exported=await fetch(origin+'/api/export',{headers:{Cookie:cookie}});assert.match(exported.headers.get('content-type'),/text\/csv/);assert.match(await exported.text(),/payment_succeeded/);
 });
+
+
+test('analytics connector requires an explicit origin and prefers dedicated token',async()=>{
+ let calls=0;const noOrigin=await connections({POC_ANALYTICS_PASSWORD:'legacy-avatar-key'},async()=>{calls++;throw Error('unexpected');});
+ assert.equal(noOrigin.poc.state,'not_configured');assert.equal(calls,0);
+ const result=await connections({POC_API_ORIGIN:'https://poc.test',POC_ANALYTICS_PASSWORD:'legacy-avatar-key',POC_ANALYTICS_TOKEN:'new-strong-token'},async(url,opts)=>{calls++;assert.equal(opts.headers.Authorization,'Bearer new-strong-token');return new Response(JSON.stringify({users:42,conversations:42,transfers:0}),{status:200});});
+ assert.equal(result.poc.state,'connected');assert.equal(calls,1);
+});

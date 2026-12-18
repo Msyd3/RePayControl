@@ -9,7 +9,8 @@ function defaultPhoneAvatar(phone){
 }
 
 export async function walletAvatars(id,env,fetcher,store,readUsers,journal){
-  const origin=new URL(env.POC_API_ORIGIN||'https://repay-poc.onrender.com');
+  if(!env.POC_API_ORIGIN)return {};
+  const origin=new URL(env.POC_API_ORIGIN);
   if(origin.protocol!=='https:'||origin.username||origin.password||origin.pathname!=='/')return {};
   const response=await fetcher(new URL('/api/transfer-reviews/'+id,origin),{
     signal:AbortSignal.timeout(5000),redirect:'error'

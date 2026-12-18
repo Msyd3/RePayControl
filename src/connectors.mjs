@@ -2,15 +2,16 @@ import { createSign } from 'node:crypto';
 
 const cache=new Map();
 export async function connections(env=process.env,fetcher=fetch) {
-  const key=[env.POC_API_ORIGIN,env.POC_ANALYTICS_PASSWORD,env.GOOGLE_CLIENT_EMAIL,env.GOOGLE_PRIVATE_KEY,env.GOOGLE_SPREADSHEET_ID].join('|');
+  const token=env.POC_ANALYTICS_TOKEN||env.POC_ANALYTICS_PASSWORD;
+  const key=[env.POC_API_ORIGIN,token,env.GOOGLE_CLIENT_EMAIL,env.GOOGLE_PRIVATE_KEY,env.GOOGLE_SPREADSHEET_ID].join('|');
   const cached=cache.get(key);if(cached&&Date.now()-cached.at<60000)return cached.data;
   const result={poc:{state:'not_configured'},sheets:{state:'not_configured'}};
   const tasks=[];
-  if(env.POC_ANALYTICS_PASSWORD) tasks.push((async()=>{
+  if(token&&env.POC_API_ORIGIN) tasks.push((async()=>{
     try {
-      const origin=new URL(env.POC_API_ORIGIN||'https://repay-poc.onrender.com');
+      const origin=new URL(env.POC_API_ORIGIN);
       if(origin.protocol!=='https:'||origin.username||origin.password)throw new Error('HTTPS required');
-      const res=await fetcher(new URL('/api/analytics',origin),{headers:{Authorization:`Bearer ${env.POC_ANALYTICS_PASSWORD}`},signal:AbortSignal.timeout(10000),redirect:'error'});
+      const res=await fetcher(new URL('/api/analytics',origin),{headers:{Authorization:`Bearer ${token}`},signal:AbortSignal.timeout(10000),redirect:'error'});
       if(!res.ok){result.poc={state:'error',status:res.status};return;}
       const d=await res.json(),metrics={};
       for(const k of ['users','conversations','transfers','totalAmounts','averageAmounts','averageOperations']) if(typeof d[k]==='number'&&Number.isFinite(d[k]))metrics[k]=d[k];

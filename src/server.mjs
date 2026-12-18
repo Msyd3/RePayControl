@@ -62,7 +62,7 @@ export function createApp({env=process.env,store,fetcher=fetch,journal=null}={})
   const readMeasurement=backedReport('measurement',readGoogle,()=>true);
   const retention=journal||env.RETENTION_DAYS==='0'?0:Math.max(1,Math.min(365,Number(env.RETENTION_DAYS)||90));
   if(!store){mkdirSync(env.DATA_DIR||'data',{recursive:true});store=new Store(path.join(env.DATA_DIR||'data','control.sqlite'),env.SESSION_SECRET||'',retention);}
-  const origins={wallet:(env.WALLET_ORIGINS||'https://wallet.repay.sa').split(','),business:(env.BUSINESS_ORIGINS||'https://repay.sa,https://www.repay.sa').split(','),poc:(env.POC_ORIGINS||'https://repay-poc.onrender.com').split(',')};
+  const origins={wallet:(env.WALLET_ORIGINS||'https://wallet.repay.sa').split(','),business:(env.BUSINESS_ORIGINS||'https://repay.sa,https://www.repay.sa').split(','),poc:(env.POC_ORIGINS||env.POC_API_ORIGIN||'').split(',')};
   for(const p of projects)origins[p]=origins[p].map(x=>x.trim()).filter(Boolean);
   const allowed=new Set(Object.values(origins).flat());
   const rate=new Map();

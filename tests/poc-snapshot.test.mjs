@@ -20,3 +20,17 @@ test('OS preserves only canonical UUIDv4 account IDs, never infers one from a nu
  assert.equal(result.users[0].waitlistNumber,1);
  assert.ok(!JSON.stringify(result).includes('966501234567'));
 });
+
+
+test('no analytics request is made without an explicit gateway origin',async()=>{
+ let called=false;
+ const result=await pocSnapshot({POC_ANALYTICS_PASSWORD:'legacy-only'},async()=>{called=true;throw Error('unexpected fetch');});
+ assert.equal(result.state,'not_configured');assert.equal(called,false);
+});
+test('dedicated analytics token authenticates without changing default avatar',async()=>{
+ const env={POC_API_ORIGIN:'https://poc.test',POC_ANALYTICS_PASSWORD:'legacy-avatar-key'};
+ const payload={users:1,conversations:1,transfers:0,averageOperations:0,userList:[{waitlistNumber:1,name:'Example'}]};
+ const original=await pocSnapshot(env,async()=>({ok:true,json:async()=>payload}));
+ const result=await pocSnapshot({...env,POC_ANALYTICS_TOKEN:'new-strong-token'},async(url,opts)=>{assert.equal(opts.headers.Authorization,'Bearer new-strong-token');return {ok:true,json:async()=>payload};});
+ assert.equal(result.state,'connected');assert.equal(result.users[0].avatarId,original.users[0].avatarId);
+});

@@ -18,14 +18,15 @@ function avatarFor(waitlistNumber,secret){
 }
 
 export async function pocSnapshot(env=process.env,fetcher=fetch){
-  if(!env.POC_ANALYTICS_PASSWORD)return {state:'not_configured',scope:'all_time'};
-  const key=env.POC_API_ORIGIN+'|'+env.POC_ANALYTICS_PASSWORD;
+  const token=env.POC_ANALYTICS_TOKEN||env.POC_ANALYTICS_PASSWORD;
+  if(!token||!env.POC_API_ORIGIN)return {state:'not_configured',scope:'all_time'};
+  const key=JSON.stringify([env.POC_API_ORIGIN,token,env.POC_ANALYTICS_PASSWORD]);
   const saved=cache.get(key);if(saved&&Date.now()-saved.at<60000)return saved.value;
   let value;
   try{
-    const origin=new URL(env.POC_API_ORIGIN||'https://repay-poc.onrender.com');
+    const origin=new URL(env.POC_API_ORIGIN);
     if(origin.protocol!=='https:'||origin.username||origin.password||origin.pathname!=='/')throw Error('Invalid origin');
-    const response=await fetcher(new URL('/api/analytics',origin),{headers:{Authorization:'Bearer '+env.POC_ANALYTICS_PASSWORD},signal:AbortSignal.timeout(15000),redirect:'error'});
+    const response=await fetcher(new URL('/api/analytics',origin),{headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(15000),redirect:'error'});
     if(!response.ok)throw Error('Upstream unavailable');
     const d=await response.json();
     if(['users','conversations','transfers'].some(k=>count(d[k])===null)||!Array.isArray(d.userList)||d.userList.length>10000)throw Error('Unexpected schema');
@@ -35,7 +36,7 @@ export async function pocSnapshot(env=process.env,fetcher=fetch){
       // name or queue rank. Older upstream releases simply have no ID.
       const userId=typeof u.userId==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(u.userId)?u.userId:null;
       const phoneAvatarKey=typeof u.phoneAvatarKey==='string'&&/^[a-f0-9]{64}$/.test(u.phoneAvatarKey)?u.phoneAvatarKey:null;
-      return {userId,waitlistNumber,phoneAvatarKey,avatarId:validAvatar(u.avatarId)?u.avatarId:avatarFor(waitlistNumber,env.POC_ANALYTICS_PASSWORD),
+      return {userId,waitlistNumber,phoneAvatarKey,avatarId:validAvatar(u.avatarId)?u.avatarId:avatarFor(waitlistNumber,env.POC_ANALYTICS_PASSWORD||token),
         name:String(u.name||'لم يحدد الاسم').replace(/[\u0000-\u001f\u007f]/g,'').slice(0,120),
         mobile:maskMobile(u.mobile),operations:count(u.operations),conversations:count(u.conversations),
         registeredAt:registrationDate(u.registeredAt)};
