@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {agentLabReply,displaySearch} from '../src/agent-lab.mjs';
+import {agentLabReply,displaySearch,taskMemoryHint} from '../src/agent-lab.mjs';
 import {travelContext,nextDayOfMonth} from '../src/travel-context.mjs';
 const msgs=(...texts)=>texts.map((content,i)=>({role:i%2?'assistant':'user',content}));
 const fail=()=>{throw Error('no model or web call expected')};
@@ -54,4 +54,18 @@ test('source follow-up returns only the authenticated prior evidence, not a new 
 test('nearest request does not treat an earlier flight destination as current location',async()=>{
  const r=await agentLabReply({messages:msgs('أبي رحلة إلى لندن','أكيد','أبي أقرب مطعم')},{},fail);
  assert.match(r.reply,/أي مدينة أو حي/);
+});
+
+test('active task memory is passed as bounded data, never an approval',async()=>{
+ let req;
+ const context={activeServiceTask:{kind:'booking',request:'رحلة إلى لندن',details:['من الرياض','يوم 7 يناير'],approval:true,price:100},recalledMemory:['أنا أفضل القهوة']};
+ await agentLabReply({messages:msgs('خلها يوم 8')},{AGENT_MODEL_API_KEY:'test'},async(_url,opt)=>{
+  req=JSON.parse(opt.body);
+  return Response.json({choices:[{message:{content:JSON.stringify({reply:'كم مسافر؟',status:'clarifying',skill:'travel'})}}]});
+ },context);
+ const prompt=req.messages[0].content;
+ assert.match(prompt,/رحلة إلى لندن/);assert.match(prompt,/يوم 7 يناير/);assert.match(prompt,/لا تعتبر وجود مهمة أو خيار موافقة/);
+ assert.doesNotMatch(taskMemoryHint(context),/"approval"|"price"/);
+ assert.equal(taskMemoryHint({activeServiceTask:{kind:'transfer',request:'secret'}}),'');
+ assert.equal(taskMemoryHint({pausedServiceTasks:[context.activeServiceTask]}),'');
 });

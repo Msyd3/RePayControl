@@ -125,12 +125,12 @@ export function createApp({env=process.env,store,fetcher=fetch,journal=null}={})
         const input=await body(req);
         const messages=Array.isArray(input?.messages)?input.messages:[];
         const photoDeadline=Date.now()+79000;
-        const plan=await agentLabReply({messages},env,fetcher,{preferences:input?.preferences,preferredLanguage:input?.preferredLanguage,preferredDepartureAirport:input?.preferredDepartureAirport,lastTravelDestination:input?.lastTravelDestination,lastReferences:input?.lastReferences});
+        const plan=await agentLabReply({messages},env,fetcher,{preferences:input?.preferences,preferredLanguage:input?.preferredLanguage,preferredDepartureAirport:input?.preferredDepartureAirport,lastTravelDestination:input?.lastTravelDestination,lastReferences:input?.lastReferences,activeServiceTask:input?.activeServiceTask,recalledMemory:input?.recalledMemory});
         const evidence=plan.search?.state==='complete'&&Array.isArray(plan.search.results)?plan.search.results:[];
         const references=evidence.slice(0,3).map(({title,url,domain})=>({title,url,domain}));
         const results=plan.showSources&&evidence.length?(plan.search.provider==='flight-options'?evidence:await attachSourceImages(evidence,env,fetcher,photoDeadline)):[];
 
-        const service=(['book','order'].includes(plan.intent)||results.length&&['shopping','orders','bookings','travel','restaurants'].includes(plan.skill))?{kind:['order','search','compare'].includes(plan.intent)&&['shopping','orders'].includes(plan.skill)||plan.intent==='order'?'order':'booking',status:results.length?'options_ready':plan.status==='clarifying'?'clarifying':'unavailable',executionAllowed:false}:undefined;
+        const service=(['book','order'].includes(plan.intent)||plan.skill==='travel'&&plan.status==='clarifying'||results.length&&['shopping','orders','bookings','travel','restaurants'].includes(plan.skill))?{kind:['order','search','compare'].includes(plan.intent)&&['shopping','orders'].includes(plan.skill)||plan.intent==='order'?'order':'booking',status:results.length?'options_ready':plan.status==='clarifying'?'clarifying':'unavailable',executionAllowed:false}:undefined;
         return json(res,200,{reply:plan.reply,results,references,followUp:plan.followUp||'',...(service?{service}:{})});
       }
       if(url.pathname.startsWith('/api/dataroom/'))return await dataRoom(req,res,url,json,sameOrigin);
