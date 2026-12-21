@@ -35,8 +35,9 @@ export async function pocSnapshot(env=process.env,fetcher=fetch){
       // Preserve the server-issued ID; never derive one from the phone,
       // name or queue rank. Older upstream releases simply have no ID.
       const userId=typeof u.userId==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(u.userId)?u.userId:null;
+      const publicId=typeof u.publicId==="string"&&/^[0-9A-F]{10}$/.test(u.publicId)?u.publicId:null;
       const phoneAvatarKey=typeof u.phoneAvatarKey==='string'&&/^[a-f0-9]{64}$/.test(u.phoneAvatarKey)?u.phoneAvatarKey:null;
-      return {userId,waitlistNumber,phoneAvatarKey,avatarId:validAvatar(u.avatarId)?u.avatarId:avatarFor(waitlistNumber,env.POC_ANALYTICS_PASSWORD||token),
+      return {userId,publicId,waitlistNumber,phoneAvatarKey,avatarId:validAvatar(u.avatarId)?u.avatarId:avatarFor(waitlistNumber,env.POC_ANALYTICS_PASSWORD||token),
         name:String(u.name||'لم يحدد الاسم').replace(/[\u0000-\u001f\u007f]/g,'').slice(0,120),
         mobile:maskMobile(u.mobile),operations:count(u.operations),conversations:count(u.conversations),
         registeredAt:registrationDate(u.registeredAt)};

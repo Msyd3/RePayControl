@@ -40,7 +40,7 @@ function userName(user){
 }
 function pocUsersTable(users){
   return table(['رقم قائمة الانتظار','المستخدم','معرّف المستخدم','الجوال','طلبات التحويل','المحادثات'],users.map(u=>[
-    numeric(u.waitlistNumber),userName(u),`<bdi class="account-id">${esc(u.userId??'—')}</bdi>`,`<bdi>${esc(u.mobile)}</bdi>`,numeric(u.operations),numeric(u.conversations)
+    numeric(u.waitlistNumber),userName(u),`<bdi class="account-id">${esc(u.publicId??u.userId??'—')}</bdi>`,`<bdi>${esc(u.mobile)}</bdi>`,numeric(u.operations),numeric(u.conversations)
   ]));
 }
 function issuesTable(issues){
