@@ -26,21 +26,17 @@ function table(headers,rows){
 const avatarIds=Array.from({length:10},(_,i)=>'remoji-'+String(i+1).padStart(2,'0'));
 const avatarImage=id=>`<img class="user-avatar" src="/assets/avatars/${id}-still.svg?v=repay-shapes-20261120" width="32" height="32" alt="">`;
 function avatarIdFor(user){
-  if(avatarIds.includes(user.avatarId))return user.avatarId;
-  const seed=String(user.waitlistNumber??user.phoneAvatarKey??user.mobile??user.name??'0');
-  let hash=2166136261;
-  for(let index=0;index<seed.length;index++)hash=Math.imul(hash^seed.charCodeAt(index),16777619);
-  return avatarIds[(hash>>>0)%avatarIds.length];
+  // Same memoji as the user's wallet; the user changes it in the wallet.
+  return avatarIds.includes(user.avatarId)?user.avatarId:null;
 }
 function userName(user){
   const avatarId=avatarIdFor(user);
-  const image=avatarImage(avatarId);
-  const avatar=!readOnly&&user.waitlistNumber?`<button type="button" class="avatar-trigger" data-avatar-user="${user.waitlistNumber}" aria-label="تغيير ميموجي ${esc(user.name)}">${image}</button>`:image;
-  return `<span class="user-with-avatar">${avatar}<span>${esc(user.name)}</span></span>`;
+  const image=avatarId?avatarImage(avatarId):'';
+  return `<span class="user-with-avatar">${image}<span>${esc(user.name)}</span></span>`;
 }
 function pocUsersTable(users){
-  return table(['رقم قائمة الانتظار','المستخدم','معرّف المستخدم','الجوال','طلبات التحويل','المحادثات'],users.map(u=>[
-    numeric(u.waitlistNumber),userName(u),`<bdi class="account-id">${esc(u.publicId??u.userId??'—')}</bdi>`,`<bdi>${esc(u.mobile)}</bdi>`,numeric(u.operations),numeric(u.conversations)
+  return table(['الاسم','الإيميل','رقم الجوال','المعرف','رقم المستخدم'],users.map(u=>[
+    userName(u),u.email?`<bdi>${esc(u.email)}</bdi>`:'—',u.mobile?`<bdi>${esc(u.mobile)}</bdi>`:'—',`<bdi class="account-id">${esc(u.publicId??u.userId??'—')}</bdi>`,numeric(u.userNumber??u.waitlistNumber)
   ]));
 }
 function issuesTable(issues){
@@ -51,13 +47,12 @@ function issuesTable(issues){
 }
 function sections(report){
   const snapshot=report.pocSnapshot;
-  const pocLabels={users:'عدد المستخدمين',conversations:'عدد المحادثات',transferRequests:'عمليات التحويل'};
+  const pocLabels={users:'عدد المستخدمين'};
   const pocMetrics=Object.entries(pocLabels).map(([key,label])=>({
     label,value:snapshot?.state==='connected'?snapshot.metrics[key]:null
   }));
   const google=report.googleAnalytics;
   const googleMetrics=[
-    {label:'متوسط مدة التفاعل لكل جلسة',value:google?.state==='connected'?google.averageEngagementSeconds:null,unit:'seconds'},
     {label:'المشاهدات',value:google?.state==='connected'?google.views:null}
   ];
   const notices=[];
@@ -85,7 +80,7 @@ function toast(message){$('#toast').textContent=message;$('#toast').hidden=false
 function login(){state.authenticated=false;$('#app').hidden=true;$('#control-layout').hidden=true;$('#login-screen').hidden=false;}
 async function api(url,options,asBlob=false){const headers=new Headers(options&&options.headers);if(adminToken)headers.set('Authorization','Bearer '+adminToken);const r=await fetch(apiOrigin+url,{...(options||{}),headers,credentials:apiOrigin?'omit':'same-origin'});if(r.status===401){login();throw Error('سجّل الدخول مجددًا');}if(r.ok&&asBlob)return r.blob();const d=await r.json();if(!r.ok)throw Error(d.error||'تعذر تحميل البيانات');return d;}
 async function load(){
-  if(!state.authenticated||state.loading||$('#avatar-picker').open)return;
+  if(!state.authenticated||state.loading)return;
   state.loading=true;
   $('#export').disabled=true;
   $('#sync-status').textContent='جارٍ التحديث';
@@ -118,46 +113,6 @@ function pdfPages(report){
     })
   ]);
 }
-const avatarPicker=$('#avatar-picker');
-$('#content').addEventListener('click',event=>{
-  const trigger=event.target.closest('[data-avatar-user]');
-  if(readOnly||!trigger||state.loading)return;
-  const user=state.report.pocSnapshot.users.find(item=>item.waitlistNumber===Number(trigger.dataset.avatarUser));
-  if(!user)return;
-  avatarPicker.dataset.user=String(user.waitlistNumber);
-  $('#avatar-options').innerHTML=avatarIds.map((id,index)=>
-    `<button type="button" data-avatar-id="${id}" aria-label="ميموجي ${index+1}" aria-pressed="${id===avatarIdFor(user)}">${avatarImage(id)}</button>`
-  ).join('');
-  $('#avatar-error').textContent='';
-  avatarPicker.showModal();
-});
-$('#avatar-cancel').addEventListener('click',()=>avatarPicker.close());
-avatarPicker.addEventListener('cancel',event=>{if(avatarPicker.dataset.saving)event.preventDefault();});
-$('#avatar-options').addEventListener('click',async event=>{
-  const button=event.target.closest('[data-avatar-id]');
-  if(!button||avatarPicker.dataset.saving)return;
-  avatarPicker.dataset.saving='true';
-  const buttons=avatarPicker.querySelectorAll('button');
-  buttons.forEach(item=>item.disabled=true);
-  $('#avatar-error').textContent='';
-  const waitlistNumber=Number(avatarPicker.dataset.user);
-  try{
-    const {avatarId}=await api('/api/users/avatar',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({waitlistNumber,avatarId:button.dataset.avatarId})});
-    const user=state.report.pocSnapshot.users.find(item=>item.waitlistNumber===waitlistNumber);
-    user.avatarId=avatarId;
-    avatarPicker.close();
-    render();
-    document.querySelector(`[data-avatar-user="${waitlistNumber}"]`)?.focus();
-    toast('تم حفظ الميموجي');
-  }catch(error){
-    if(!state.authenticated)avatarPicker.close();
-    else $('#avatar-error').textContent=error.message;
-  }finally{
-    delete avatarPicker.dataset.saving;
-    buttons.forEach(item=>item.disabled=false);
-  }
-});
 window.setupControlInvitations((route,data)=>api('/api/dataroom/'+route,data===undefined?undefined:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}));
 $('#logout').addEventListener('click',async()=>{
  try{await api('/api/dataroom/logout',{method:'POST'});}

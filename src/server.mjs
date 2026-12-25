@@ -56,7 +56,7 @@ export function createApp({env=process.env,store,fetcher=fetch,journal=null}={})
     const snapshot=await readUsers();
     if(snapshot.state!=='connected')return new Map();
     return new Map(snapshot.users.filter(user=>keys.has(user.phoneAvatarKey)).map(user=>[
-      user.phoneAvatarKey,{name:user.name,avatarId:store.avatar(user.waitlistNumber)??user.avatarId},
+      user.phoneAvatarKey,{name:user.name,avatarId:user.avatarId},
     ]));
   });
   const readMeasurement=backedReport('measurement',readGoogle,()=>true);
@@ -191,21 +191,8 @@ export function createApp({env=process.env,store,fetcher=fetch,journal=null}={})
         }
         if(url.pathname==='/api/agent-studio')return json(res,410,{error:'إعدادات الوكيل تُدار من الكود فقط'});
         if(url.pathname==='/api/users/avatar'&&req.method==='POST'){
-          if(!sameOrigin())return json(res,403,{error:'Forbidden'});
-          const input=await body(req);
-          if(!Number.isSafeInteger(input?.waitlistNumber)||input.waitlistNumber<1||!validAvatar(input.avatarId))
-            return json(res,400,{error:'اختر أحد الميموجي المتاحة'});
-          const {waitlistNumber,avatarId}=input;
-          if(!journal)throw storageUnavailable();
-          const snapshot=await readUsers();
-          if(snapshot.state!=='connected')return json(res,503,{error:'تعذر الاتصال بمصدر المستخدمين'});
-          if(!snapshot.users.some(user=>user.waitlistNumber===waitlistNumber))
-            return json(res,404,{error:'المستخدم غير موجود'});
-          const change={waitlistNumber,avatarId,version:`${Date.now()}-${randomBytes(8).toString('hex')}`};
-          try{await journal.appendAvatar(change);}
-          catch{throw storageUnavailable();}
-          store.insertAvatars([change]);
-          return json(res,200,{avatarId:store.avatar(waitlistNumber)});
+          // Memoji single source is the wallet; user changes it there.
+          return json(res,410,{error:'الميموجي يُغيّر من المحفظة'});
         }
         if(url.pathname==='/api/recovered-report'&&req.method==='POST'){
           if(!sameOrigin())return json(res,403,{error:'Forbidden'});
@@ -225,9 +212,7 @@ export function createApp({env=process.env,store,fetcher=fetch,journal=null}={})
           const dashboard=url.searchParams.get('view')==='dashboard';
           const report=dashboard?store.dashboard():store.report(url.searchParams.get('from'),url.searchParams.get('to'));
           const [poc,google]=await Promise.all([readUsers(),dashboard?readMeasurement():null]);
-          report.pocSnapshot=poc.state==='connected'?{...poc,users:poc.users.map(({phoneAvatarKey,...user})=>({
-            ...user,avatarId:store.avatar(user.waitlistNumber)??user.avatarId
-          }))}:poc;
+          report.pocSnapshot=poc.state==='connected'?{...poc,users:poc.users.map(({phoneAvatarKey,...user})=>user)}:poc;
           if(dashboard)report.googleAnalytics=google;
           return json(res,200,report);
         }

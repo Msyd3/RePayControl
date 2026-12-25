@@ -27,8 +27,6 @@ export async function walletAvatars(id,env,fetcher,store,readUsers,journal){
     if(typeof phone!=='string'||!/^9665[0-9]{8}$/.test(phone))return null;
     const lookupKey=phoneAvatarLookupKey(phone,env.POC_ANALYTICS_PASSWORD||'');
     const user=users.find(record=>record.phoneAvatarKey===lookupKey);
-    const selected=user?store.avatar(user.waitlistNumber):null;
-    if(selected)return [role,selected];
     const assigned=user?.avatarId;
     const fallback=assigned??defaultPhoneAvatar(phone);
     if(!journal)return [role,fallback];
