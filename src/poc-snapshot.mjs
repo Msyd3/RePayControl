@@ -36,7 +36,7 @@ export async function pocSnapshot(env=process.env,fetcher=fetch){
       // never derive a different one here.
       return {userId,publicId,waitlistNumber,userNumber:count(u.userNumber)||waitlistNumber,phoneAvatarKey,avatarId:validAvatar(u.avatarId)?u.avatarId:null,
         name:String(u.name||'لم يحدد الاسم').replace(/[\u0000-\u001f\u007f]/g,'').slice(0,120),
-        email:typeof u.email==='string'&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(u.email)?u.email.toLowerCase():null,
+        email:typeof u.email==='string'&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(u.email.trim())?u.email.trim().toLowerCase():null,
         mobile:typeof u.mobile==='string'&&u.mobile?maskMobile(u.mobile):null,operations:count(u.operations),conversations:count(u.conversations),
         registeredAt:registrationDate(u.registeredAt)};
     });

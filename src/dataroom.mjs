@@ -286,7 +286,7 @@ export function createDataRoom(env,fetcher=fetch,pdfPreview=renderPdfPreview,con
    const {role,accepted}=access;
    for(const [token,session] of sessions)if(session.exp<Date.now())sessions.delete(token);
    const token=randomBytes(32).toString('hex');
-   sessions.set(token,{email,role,exp:Date.now()+3600000});
+   sessions.set(token,{email,role,exp:Date.now()+30*24*3600000});
    return json(res,200,{token,role,admin:isAdmin(role),needsNda:needsNda(role,accepted),name:isAdmin(role)?'Admin':accepted?.name||''});
   }
   const s=session(req);const currentDb=await readIndex();const role=roleFor(currentDb,s.email);if(!role||role!==s.role)throw err(403,'انتهت أو ألغيت صلاحية الوصول');const admin=isAdmin(role);

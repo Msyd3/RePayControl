@@ -168,9 +168,9 @@ export function createApp({env=process.env,store,fetcher=fetch,journal=null}={})
         if(!limit('login:'+remote,5,900000))return json(res,429,{error:'محاولات كثيرة؛ أعد المحاولة بعد 15 دقيقة'}, {'Retry-After':'900'});
         if(!configuredPassword(env)||!env.SESSION_SECRET||env.SESSION_SECRET.length<32)return json(res,503,{error:'أكمل إعداد ADMIN_PASSWORD و SESSION_SECRET على الخادم أولًا'});
         const data=await body(req);if(!equal(normalizeDigits(data.password),normalizeDigits(env.ADMIN_PASSWORD)))return json(res,401,{error:'كلمة المرور غير صحيحة'});
-        const value=(Date.now()+8*3600000)+'.'+randomBytes(24).toString('base64url');
+        const value=(Date.now()+30*24*3600000)+'.'+randomBytes(24).toString('base64url');
         const secure=env.NODE_ENV==='production'?'; Secure':'';
-        return json(res,200,{ok:true,token:value+'.'+signed(value)},{'Set-Cookie':`rc_session=${value+'.'+signed(value)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800${secure}`});
+        return json(res,200,{ok:true,token:value+'.'+signed(value)},{'Set-Cookie':`rc_session=${value+'.'+signed(value)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000${secure}`});
       }
       if(url.pathname==='/api/logout'){
         if(req.method!=='POST'||!sameOrigin())return json(res,403,{error:'Forbidden'});

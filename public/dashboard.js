@@ -4,7 +4,7 @@ function loadPdfLibraries(){if(!pdfLibraries)pdfLibraries=(async()=>{for(const s
 const $=s=>document.querySelector(s);
 const apiOrigin=window.REPAY_DATAROOM_API_ORIGIN??window.REPAY_CONTROL_API_ORIGIN??'';
 let readOnly=false;
-let adminToken='';try{adminToken=sessionStorage.getItem('repay-control-session')||'';}catch{}
+let adminToken='';try{adminToken=localStorage.getItem('repay-control-session')||'';}catch{}
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const number=v=>v==null?'—':new Intl.NumberFormat('en-US',{maximumFractionDigits:2}).format(v);
 const state={report:null,authenticated:false,loading:false,exporting:false};
@@ -117,7 +117,7 @@ window.setupControlInvitations((route,data)=>api('/api/dataroom/'+route,data===u
 $('#logout').addEventListener('click',async()=>{
  try{await api('/api/dataroom/logout',{method:'POST'});}
  catch(error){toast(error.message);}
- finally{state.report=null;adminToken='';sessionStorage.removeItem('repay-control-session');login();}
+ finally{state.report=null;adminToken='';localStorage.removeItem('repay-control-session');login();}
 });
 $('#export').addEventListener('click',async()=>{if(!state.report||state.exporting)return;state.exporting=true;const b=$('#export');b.disabled=true;b.textContent='جارٍ تجهيز PDF…';try{await loadPdfLibraries();await window.exportControlPDF(state.report,pdfPages(state.report));toast('تم تنزيل التقرير PDF');}catch(e){toast('تعذر تجهيز PDF. أعد المحاولة.');console.error('PDF export failed');}finally{state.exporting=false;b.disabled=false;b.innerHTML='<span aria-hidden="true">↓</span> تصدير PDF';}});
 (async()=>{
@@ -146,7 +146,7 @@ $('#export').addEventListener('click',async()=>{if(!state.report||state.exportin
     const room=await api('/api/dataroom/session');
     if(room.role==='dataroom'){location.replace('/dataroom/');return;}
    }catch{}
-   sessionStorage.removeItem('repay-control-session');
+   localStorage.removeItem('repay-control-session');
    adminToken='';
   }
   login();

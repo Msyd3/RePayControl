@@ -423,3 +423,6 @@ html:has(.control-layout:not([hidden])){background:#fff}
 .agent-search-results{display:grid;gap:8px;margin-top:11px}.agent-search-card{display:grid;grid-template-columns:68px minmax(0,1fr);gap:9px;padding:8px;border:1px solid #dfe3e8;border-radius:9px;background:#fff;color:#17191c;text-decoration:none}.agent-search-card:hover{border-color:#9cc9eb}.agent-search-card img,.agent-search-image{width:68px;height:68px;object-fit:cover;border-radius:7px;background:#e9edf1}.agent-search-card b,.agent-search-card small{display:block}.agent-search-card b{font-size:13px;line-height:1.35}.agent-search-card small{margin-top:2px;color:#6b7178;font-size:11px}.agent-search-card p{margin-top:4px;color:#555d66;font-size:12px;line-height:1.45;white-space:normal}
 
 .account-id{font:11px ui-monospace,SFMono-Regular,Consolas,monospace;direction:ltr;display:inline-block;user-select:all;white-space:normal;overflow-wrap:anywhere;max-width:245px;color:#575b60}
+
+.overview-metrics .metric{grid-column:span 3;min-height:240px;padding:28px}.overview-metrics .metric-value{font-size:56px;margin-top:auto}.overview-metrics .metric-label{font-size:15px}
+@media(max-width:800px){.overview-metrics .metric{min-height:200px;padding:22px}.overview-metrics .metric-value{font-size:44px}}

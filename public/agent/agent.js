@@ -1,6 +1,6 @@
 'use strict';
 const origin=window.REPAY_DATAROOM_API_ORIGIN??window.REPAY_CONTROL_API_ORIGIN??'';
-let token='';try{token=sessionStorage.getItem('repay-control-session')||'';}catch{}
+let token='';try{token=localStorage.getItem('repay-control-session')||'';}catch{}
 const messages=[];
 let lastReferences=[];
 const $=selector=>document.querySelector(selector);

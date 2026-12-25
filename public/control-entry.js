@@ -61,7 +61,7 @@ function setupControlLogin() {
 
   function enterWorkspace(session) {
     if (!session.token) throw Error('تعذر تسجيل الدخول');
-    sessionStorage.setItem('repay-control-session', session.token);
+    localStorage.setItem('repay-control-session', session.token);
     if (session.role === 'dataroom') location.replace('/dataroom/');
     else {
       if (session.role === 'team') history.replaceState(null, '', '/#workspace');

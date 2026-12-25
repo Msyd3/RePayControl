@@ -4,7 +4,7 @@ window.mountControlDataRoom = async (root, embedded = false) => {
   const $ = id => root.querySelector('#' + id);
   const origin = window.REPAY_DATAROOM_API_ORIGIN ?? window.REPAY_CONTROL_API_ORIGIN ?? '';
   const sessionKey = 'repay-control-session';
-  const token = sessionStorage.getItem(sessionKey);
+  const token = localStorage.getItem(sessionKey);
   const app = $('room-app');
   const nda = $('room-nda');
   const viewer = $('file-viewer');
@@ -26,7 +26,7 @@ window.mountControlDataRoom = async (root, embedded = false) => {
       cache: 'no-store',
     });
     if (response.status === 401) {
-      sessionStorage.removeItem(sessionKey);
+      localStorage.removeItem(sessionKey);
       location.replace('/');
     }
     if (!response.ok) {
@@ -43,7 +43,7 @@ window.mountControlDataRoom = async (root, embedded = false) => {
   async function logout() {
     try { await api('logout', {}); }
     finally {
-      sessionStorage.removeItem(sessionKey);
+      localStorage.removeItem(sessionKey);
       location.replace('/');
     }
   }
