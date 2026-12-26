@@ -56,7 +56,8 @@ function sections(report){
     {label:'المشاهدات',value:google?.state==='connected'?google.views:null}
   ];
   const notices=[];
-  if(snapshot?.state!=='connected')notices.push(snapshot?.message||'بيانات واتساب غير متاحة حاليًا.');
+  if(snapshot?.state!=='connected')notices.push(snapshot?.message||'بيانات المستخدمين غير متاحة حاليًا.');
+  else if(snapshot.stale)notices.push('تعذر تحديث المستخدمين؛ المعروض آخر بيانات متاحة.');
   if(google?.state!=='connected')notices.push(google?.state==='error'?'تعذر تحديث بيانات Google Analytics.':'بانتظار ربط مصدر بيانات Google Analytics.');
   const issues=project=>({title:'الأخطاء وأسباب الفشل اليوم',rows:report.issues.filter(issue=>issue.project===project),markup:issuesTable});
   return [{
@@ -74,7 +75,11 @@ function render(){
   $('#content').innerHTML=sections(state.report).map(section=>`<section class="product-section">${sectionIntro(section)}${
     section.tables.filter(t=>t.rows.length||t.empty).map(t=>sectionTable(t,t.rows)).join('')
   }</section>`).join('');
-  $('#sync-status').textContent='تم التحديث';
+  renderSyncStatus();
+}
+function renderSyncStatus(){
+  const snapshot=state.report?.pocSnapshot;
+  $('#sync-status').textContent=snapshot?.state!=='connected'?'تعذر تحديث المستخدمين':snapshot.stale?'آخر بيانات متاحة':'تم التحديث';
 }
 function toast(message){$('#toast').textContent=message;$('#toast').hidden=false;setTimeout(()=>$('#toast').hidden=true,4000);}
 function login(){state.authenticated=false;$('#app').hidden=true;$('#control-layout').hidden=true;$('#login-screen').hidden=false;}
@@ -99,6 +104,40 @@ async function load(){
     $('#export').disabled=!state.report||state.exporting;
   }
 }
+
+// Refresh only the existing user snapshot, not Google or analytics reports.
+// Pause when the dashboard is hidden or in a background tab and avoid
+// overlapping requests, including a request that spans two polling ticks.
+const comparableSnapshot=({fetchedAt,...snapshot}={})=>JSON.stringify(snapshot);
+function viewingUsers(){return state.authenticated&&state.report&&!$('#app').hidden&&document.visibilityState==='visible'&&!location.hash;}
+let refreshingUsers=false;
+async function refreshUsers(){
+  if(!viewingUsers()||refreshingUsers||state.loading||state.exporting)return;
+  refreshingUsers=true;
+  try{
+    const snapshot=await api('/api/users/snapshot');
+    if(!state.authenticated||!state.report)return;
+    const previous=state.report.pocSnapshot;
+    const changed=comparableSnapshot(previous)!==comparableSnapshot(snapshot);
+    state.report.pocSnapshot=snapshot;
+    if(changed){
+      const scroll=$('#content .table-scroll');
+      const position=scroll?.scrollLeft??0;
+      render();
+      const replacement=$('#content .table-scroll');
+      if(replacement)replacement.scrollLeft=position;
+    }else renderSyncStatus();
+  }catch{
+    if(state.authenticated&&state.report){
+      state.report.pocSnapshot={...state.report.pocSnapshot,stale:true};
+      render();
+    }
+  }finally{refreshingUsers=false;}
+}
+setInterval(refreshUsers,10000);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void refreshUsers()});
+window.addEventListener('focus',refreshUsers);
+window.addEventListener('hashchange',()=>{if(!location.hash)void refreshUsers()});
 
 function pdfPages(report){
   return sections(report).flatMap(section=>[

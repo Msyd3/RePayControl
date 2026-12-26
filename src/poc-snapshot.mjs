@@ -1,7 +1,5 @@
-import { createHmac } from 'node:crypto';
 import { maskMobile } from './report.mjs';
 
-const cache=new Map();
 const count=v=>Number.isSafeInteger(v)&&v>=0?v:null;
 const amount=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0?v:null;
 function registrationDate(value){
@@ -15,8 +13,6 @@ export const validAvatar=id=>typeof id==='string'&&/^remoji-(0[1-9]|10)$/.test(i
 export async function pocSnapshot(env=process.env,fetcher=fetch){
   const token=env.POC_ANALYTICS_TOKEN||env.POC_ANALYTICS_PASSWORD;
   if(!token||!env.POC_API_ORIGIN)return {state:'not_configured',scope:'all_time'};
-  const key=JSON.stringify([env.POC_API_ORIGIN,token,env.POC_ANALYTICS_PASSWORD]);
-  const saved=cache.get(key);if(saved&&Date.now()-saved.at<60000)return saved.value;
   let value;
   try{
     const origin=new URL(env.POC_API_ORIGIN);
@@ -24,13 +20,23 @@ export async function pocSnapshot(env=process.env,fetcher=fetch){
     const response=await fetcher(new URL('/api/analytics',origin),{headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(15000),redirect:'error'});
     if(!response.ok)throw Error('Upstream unavailable');
     const d=await response.json();
-    if(['users','conversations','transfers'].some(k=>count(d[k])===null)||!Array.isArray(d.userList)||d.userList.length>10000)throw Error('Unexpected schema');
+    // The gateway returns the complete list, not a page. Never replace the
+    // last known complete list with a partial response or manufacture counts.
+    if(['users','conversations','transfers'].some(k=>count(d[k])===null)||
+      !Array.isArray(d.userList)||d.users!==d.userList.length)throw Error('Incomplete user snapshot');
+    if(d.userList.length>10000)return {state:'error',scope:'all_time',message:'قائمة المستخدمين تجاوزت الحد الآمن للعرض؛ يلزم دعم صفحات من المصدر'};
+    const ids=new Set(),publicIds=new Set();
     const users=d.userList.map(u=>{
       const waitlistNumber=count(u.waitlistNumber)||null;
       // Preserve the server-issued ID; never derive one from the phone,
       // name or queue rank. Older upstream releases simply have no ID.
       const userId=typeof u.userId==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(u.userId)?u.userId:null;
       const publicId=typeof u.publicId==="string"&&/^[0-9A-F]{10}$/.test(u.publicId)?u.publicId:null;
+      // A duplicate durable ID is an inconsistent source snapshot. Reject it
+      // instead of silently dropping a user; legacy rows with null IDs stay.
+      if((userId&&ids.has(userId))||(publicId&&publicIds.has(publicId)))throw Error('Duplicate account');
+      if(userId)ids.add(userId);
+      if(publicId)publicIds.add(publicId);
       const phoneAvatarKey=typeof u.phoneAvatarKey==='string'&&/^[a-f0-9]{64}$/.test(u.phoneAvatarKey)?u.phoneAvatarKey:null;
       // Memoji is the wallet's own (repay_wallet_preferences via backend);
       // never derive a different one here.
@@ -42,5 +48,50 @@ export async function pocSnapshot(env=process.env,fetcher=fetch){
     });
     value={state:'connected',scope:'all_time',source:'poc',users,metrics:{users:d.users,conversations:d.conversations,transferRequests:d.transfers,averageRequestsPerUser:amount(d.averageOperations)},fetchedAt:new Date().toISOString()};
   }catch{value={state:'error',scope:'all_time',message:'تعذر تحديث بيانات واتساب؛ أعد المحاولة لاحقًا'};}
-  cache.clear();cache.set(key,{at:Date.now(),value});return value;
+  return value;
+}
+
+
+// Shared per-app reader: a single background sync or foreground refresh can
+// fetch at a time. Await it before returning, so the dashboard sees the new
+// profile values on this poll, not the next one. The analytics endpoint is
+// currently a complete snapshot (30 requests/minute); cap to six/minute.
+export function createUserSnapshotReader({readSource,journal=null,refreshMs=10000,now=Date.now}){
+  let latest=null, persisted=null, pending=null, refreshAt=0, initialized=false;
+  const comparable=({fetchedAt,storage,stale,...report})=>JSON.stringify(report);
+  return async function readUsers(){
+    if(!pending&&now()>=refreshAt){
+      pending=(async()=>{
+        if(!initialized){
+          initialized=true;
+          if(journal)try{
+            persisted=await journal.readSnapshot('users');
+            if(persisted?.state==='connected'&&Array.isArray(persisted.users)&&persisted.metrics?.users===persisted.users.length)
+              latest={...persisted,storage:'tarout',stale:true};
+          }catch{console.warn('User snapshot backup unavailable');}
+        }
+        let incoming;
+        try{incoming=await readSource();}catch{incoming={state:'error',message:'تعذر تحديث بيانات المستخدمين'};}
+        if(incoming?.state==='connected'&&Array.isArray(incoming.users)&&incoming.metrics?.users===incoming.users.length&&!incoming.stale){
+          // A smaller complete list is valid (account deletion). The API is
+          // authoritative; never prefer old counts merely because they grew.
+          latest={...incoming,storage:'live',stale:false};
+          if(journal){
+            try{
+              if(!persisted||comparable(persisted)!==comparable(incoming)){
+                await journal.saveSnapshot('users',incoming);
+                persisted=incoming;
+              }
+            }catch{console.warn('User snapshot backup synchronization failed');}
+          }
+        }else if(latest?.state==='connected'){
+          latest={...latest,stale:true};
+        }else{
+          latest=incoming??{state:'error',message:'تعذر تحديث بيانات المستخدمين'};
+        }
+      })().finally(()=>{refreshAt=now()+refreshMs;pending=null;});
+    }
+    if(pending)await pending;
+    return latest??{state:'error',message:'تعذر تحديث بيانات المستخدمين'};
+  };
 }
