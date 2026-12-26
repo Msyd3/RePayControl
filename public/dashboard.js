@@ -34,9 +34,22 @@ function userName(user){
   const image=avatarId?avatarImage(avatarId):'';
   return `<span class="user-with-avatar">${image}<span>${esc(user.name)}</span></span>`;
 }
+function userPhone(user){
+  if(!user.mobile)return '—';
+  const status={verified:'موثّق',pending:'غير موثّق',unknown:'حالة التوثيق غير معروفة'}[user.phoneStatus];
+  return `<bdi>${esc(user.mobile)}</bdi>${status?`<small class="cell-sub">${status}</small>`:''}`;
+}
+let regionNames;
+try{regionNames=new Intl.DisplayNames(['ar'],{type:'region',fallback:'none'})}catch{}
+function phoneCountry(user){
+  // The label describes the numbering plan, not residence or nationality.
+  let region;
+  if(user.phoneCountry&&regionNames)try{region=regionNames.of(user.phoneCountry)}catch{}
+  return region?esc(region):user.phoneDialCode?`غير محدد (<bdi>+${esc(user.phoneDialCode)}</bdi>)`:'—';
+}
 function pocUsersTable(users){
-  return table(['الاسم','الإيميل','رقم الجوال','المعرف','رقم المستخدم'],users.map(u=>[
-    userName(u),u.email?`<bdi>${esc(u.email)}</bdi>`:'—',u.mobile?`<bdi>${esc(u.mobile)}</bdi>`:'—',`<bdi class="account-id">${esc(u.publicId??u.userId??'—')}</bdi>`,numeric(u.userNumber??u.waitlistNumber)
+  return table(['الاسم','الإيميل','رقم الجوال','دولة الرقم','المعرف','رقم المستخدم'],users.map(u=>[
+    userName(u),u.email?`<bdi>${esc(u.email)}</bdi>`:'—',userPhone(u),phoneCountry(u),`<bdi class="account-id">${esc(u.publicId??u.userId??'—')}</bdi>`,numeric(u.userNumber??u.waitlistNumber)
   ]));
 }
 function issuesTable(issues){

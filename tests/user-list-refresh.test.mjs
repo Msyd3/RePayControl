@@ -26,6 +26,29 @@ test('all returned rows are kept; partial or conflicting snapshots are rejected'
   assert.match(tooLarge.message,/صفحات/);
 });
 
+test('pending and verified masked phones retain country metadata; raw foreign numbers never leave gateway snapshot processing',async()=>{
+  const incoming=await pocSnapshot(env,async()=>response([
+    {...user(idA,'Pending'),mobile:'+971 XXXX 4567',phoneStatus:'pending',phoneCountry:'AE',phoneDialCode:'971'},
+    {...user(idB,'Verified'),mobile:'050 XXXX 0123',phoneStatus:'verified',phoneCountry:'SA',phoneDialCode:'966'},
+    {name:'Shared numbering code',mobile:'+1 XXXX 0100',phoneStatus:'unknown',phoneCountry:null,phoneDialCode:'1'},
+    {name:'Invalid raw',mobile:'971501234567',phoneStatus:'bad',phoneCountry:'<script>',phoneDialCode:'0000'},
+    {name:'Missing',mobile:null,phoneStatus:'none'}
+  ]));
+  assert.equal(incoming.state,'connected');
+  assert.equal(incoming.users[0].mobile,'+971 XXXX 4567');
+  assert.equal(incoming.users[0].phoneStatus,'pending');
+  assert.equal(incoming.users[0].phoneCountry,'AE');
+  assert.equal(incoming.users[1].phoneStatus,'verified');
+  assert.equal(incoming.users[1].phoneCountry,'SA');
+  assert.equal(incoming.users[2].phoneCountry,null);
+  assert.equal(incoming.users[2].phoneDialCode,'1');
+  assert.equal(incoming.users[3].mobile,null);
+  assert.equal(incoming.users[3].phoneCountry,null);
+  assert.equal(incoming.users[3].phoneDialCode,null);
+  assert.equal(incoming.users[4].phoneStatus,'none');
+  assert.ok(!JSON.stringify(incoming).includes('971501234567'));
+});
+
 test('one request per interval; smaller authoritative snapshots, profile edits and empty lists replace backups',async()=>{
   let now=1000,calls=0,writes=[],resolve;
   let next=report([user(idA,'Original'),user(idB,'Removed')]);
@@ -139,11 +162,14 @@ test('dashboard refreshes visible user table, avoids overlapping or background r
   assert.match(element('#content').innerHTML,/Original/);
   assert.match(element('#content').innerHTML,/Removed/);
   assert.equal(intervals[0].ms,10000);
-  next=report([{...user(idA,'Updated'),avatarId:'remoji-06',email:'updated@example.test'}]);
+  next=report([{...user(idA,'Updated'),avatarId:'remoji-06',email:'updated@example.test',mobile:'+971 XXXX 4567',phoneStatus:'pending',phoneCountry:'AE',phoneDialCode:'971'}]);
   await intervals[0].fn();
   assert.match(element('#content').innerHTML,/Updated/);
   assert.match(element('#content').innerHTML,/updated@example.test/);
   assert.match(element('#content').innerHTML,/remoji-06-still.svg/);
+  assert.match(element('#content').innerHTML,/دولة الرقم/);
+  assert.match(element('#content').innerHTML,/غير موثّق/);
+  assert.match(element('#content').innerHTML,/الإمارات العربية المتحدة/);
   assert.doesNotMatch(element('#content').innerHTML,/Removed/);
   assert.equal(calls.filter(p=>p==='/api/control-report?view=dashboard').length,1);
   const before=calls.length;
