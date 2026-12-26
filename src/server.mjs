@@ -12,7 +12,7 @@ import { taroutJournal, storageUnavailable } from './tarout-journal.mjs';
 import { connections } from './connectors.mjs';
 import { walletAvatars } from './wallet-avatars.mjs';
 import { googleAnalytics } from './google-analytics.mjs';
-import { pocSnapshot, validAvatar } from './poc-snapshot.mjs';
+import { pocSnapshot, validAvatar, createUserSnapshotReader } from './poc-snapshot.mjs';
 import { normalizeDigits, configuredPassword } from './auth.mjs';
 import { agentLabReply } from './agent-lab.mjs';
 
@@ -50,8 +50,11 @@ export function createApp({env=process.env,store,fetcher=fetch,journal=null}={})
       return saved?{...saved,storage:'tarout',stale}:{state:'error',message:'النسخة المحفوظة في تاروت غير متاحة حاليًا'};
     };
   }
-  const readUsers=backedReport('users',()=>pocSnapshot(env,fetcher),
-    (incoming,saved)=>Array.isArray(incoming.users)&&(!saved||incoming.users.length>=saved.users.length));
+  const readUsers=createUserSnapshotReader({readSource:()=>pocSnapshot(env,fetcher),journal});
+  const publicUserSnapshot=async()=>{
+    const poc=await readUsers();
+    return poc.state==='connected'?{...poc,users:poc.users.map(({phoneAvatarKey,...user})=>user)}:poc;
+  };
   const dataRoom=createDataRoom(env,fetcher,undefined,undefined,async keys=>{
     const snapshot=await readUsers();
     if(snapshot.state!=='connected')return new Map();
@@ -180,7 +183,7 @@ export function createApp({env=process.env,store,fetcher=fetch,journal=null}={})
         const role=authenticated(req)?'owner':await dataRoom.controlAccess(req);
         if(!role)return json(res,401,{error:'Unauthorized'});
         if(role==='team'&&(req.method!=='GET'||url.pathname!=='/api/me'))return json(res,403,{error:'هذا الحساب مخصص لمساحة المهام'});
-        if(role==='viewer'&&(req.method!=='GET'||!['/api/me','/api/control-report'].includes(url.pathname)))
+        if(role==='viewer'&&(req.method!=='GET'||!['/api/me','/api/control-report','/api/users/snapshot'].includes(url.pathname)))
           return json(res,403,{error:'هذا الحساب للعرض فقط'});
         if(url.pathname==='/api/agent-lab/messages'){
           if(req.method!=='POST'||!sameOrigin())return json(res,403,{error:'Forbidden'});
@@ -208,11 +211,12 @@ export function createApp({env=process.env,store,fetcher=fetch,journal=null}={})
         }
         if(req.method!=='GET')return json(res,405,{error:'Method not allowed'});
         if(url.pathname==='/api/me')return json(res,200,['viewer','team'].includes(role)?{authenticated:true,role}:{authenticated:true});
+        if(url.pathname==='/api/users/snapshot')return json(res,200,await publicUserSnapshot());
         if(url.pathname==='/api/control-report'){
           const dashboard=url.searchParams.get('view')==='dashboard';
           const report=dashboard?store.dashboard():store.report(url.searchParams.get('from'),url.searchParams.get('to'));
-          const [poc,google]=await Promise.all([readUsers(),dashboard?readMeasurement():null]);
-          report.pocSnapshot=poc.state==='connected'?{...poc,users:poc.users.map(({phoneAvatarKey,...user})=>user)}:poc;
+          const [poc,google]=await Promise.all([publicUserSnapshot(),dashboard?readMeasurement():null]);
+          report.pocSnapshot=poc;
           if(dashboard)report.googleAnalytics=google;
           return json(res,200,report);
         }
