@@ -8,6 +8,19 @@ function registrationDate(value){
   return Number.isFinite(date)&&date<=Date.now()?date:null;
 }
 
+// Only accept the explicitly masked formats emitted by the gateway. The
+// old Saudi mask remains supported, and raw international numbers are never
+// returned or persisted.
+function maskAnalyticsMobile(value){
+  if(typeof value!=='string')return null;
+  if(/^(?:\+[1-9]\d{0,2} )?XXXX(?: \d{2,4})?$/.test(value))return value;
+  const masked=maskMobile(value);
+  return masked==='—'?null:masked;
+}
+const phoneStatus=(value,mobile)=>['verified','pending','unknown','none'].includes(value)?value:mobile?'unknown':'none';
+const countryCode=value=>typeof value==='string'&&/^[A-Z]{2}$/.test(value)&&value!=='ZZ'?value:null;
+const dialCode=value=>typeof value==='string'&&/^[1-9]\d{0,2}$/.test(value)?value:null;
+
 export const validAvatar=id=>typeof id==='string'&&/^remoji-(0[1-9]|10)$/.test(id);
 
 export async function pocSnapshot(env=process.env,fetcher=fetch){
@@ -40,10 +53,11 @@ export async function pocSnapshot(env=process.env,fetcher=fetch){
       const phoneAvatarKey=typeof u.phoneAvatarKey==='string'&&/^[a-f0-9]{64}$/.test(u.phoneAvatarKey)?u.phoneAvatarKey:null;
       // Memoji is the wallet's own (repay_wallet_preferences via backend);
       // never derive a different one here.
+      const mobile=maskAnalyticsMobile(u.mobile);
       return {userId,publicId,waitlistNumber,userNumber:count(u.userNumber)||waitlistNumber,phoneAvatarKey,avatarId:validAvatar(u.avatarId)?u.avatarId:null,
         name:String(u.name||'لم يحدد الاسم').replace(/[\u0000-\u001f\u007f]/g,'').slice(0,120),
         email:typeof u.email==='string'&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(u.email.trim())?u.email.trim().toLowerCase():null,
-        mobile:typeof u.mobile==='string'&&u.mobile?maskMobile(u.mobile):null,operations:count(u.operations),conversations:count(u.conversations),
+        mobile,phoneStatus:phoneStatus(u.phoneStatus,mobile),phoneCountry:countryCode(u.phoneCountry),phoneDialCode:dialCode(u.phoneDialCode),operations:count(u.operations),conversations:count(u.conversations),
         registeredAt:registrationDate(u.registeredAt)};
     });
     value={state:'connected',scope:'all_time',source:'poc',users,metrics:{users:d.users,conversations:d.conversations,transferRequests:d.transfers,averageRequestsPerUser:amount(d.averageOperations)},fetchedAt:new Date().toISOString()};
