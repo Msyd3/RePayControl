@@ -424,5 +424,37 @@ html:has(.control-layout:not([hidden])){background:#fff}
 
 .account-id{font:11px ui-monospace,SFMono-Regular,Consolas,monospace;direction:ltr;display:inline-block;user-select:all;white-space:normal;overflow-wrap:anywhere;max-width:245px;color:#575b60}
 
-.overview-metrics .metric{grid-column:span 3;min-height:240px;padding:28px}.overview-metrics .metric-value{font-size:56px;margin-top:auto}.overview-metrics .metric-label{font-size:15px}
-@media(max-width:800px){.overview-metrics .metric{min-height:200px;padding:22px}.overview-metrics .metric-value{font-size:44px}}
+/* Compact overview cards follow the available dashboard width, not the viewport. */
+@media screen {
+  #content .overview-metrics {
+    container-type:inline-size;
+    grid-template-columns:repeat(auto-fit,minmax(min(100%,132px),1fr));
+    gap:clamp(8px,1.3vw,14px);
+  }
+  #content .overview-metrics .metric {
+    grid-column:auto;
+    min-width:0;
+    min-height:clamp(82px,12cqi,108px);
+    padding:clamp(10px,2cqi,18px);
+    gap:7px;
+    justify-content:center;
+  }
+  #content .overview-metrics .metric-label {
+    font-size:clamp(12px,1.7cqi,15px);
+    line-height:1.4;
+    overflow-wrap:anywhere;
+  }
+  #content .overview-metrics .metric-value {
+    font-size:clamp(23px,4.6cqi,42px);
+    line-height:1.1;
+    margin:0;
+    min-width:0;
+    overflow-wrap:anywhere;
+  }
+  #content .overview-metrics .metric-value bdi {min-width:0}
+  #content .overview-metrics .section-note {margin:0}
+}
+.pdf-page .overview-metrics {
+  grid-template-columns:repeat(2,minmax(0,1fr));
+}
+.pdf-page .overview-metrics .metric {grid-column:auto}
